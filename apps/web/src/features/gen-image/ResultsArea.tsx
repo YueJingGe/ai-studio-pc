@@ -37,6 +37,16 @@ export function ResultsArea({ onEdit }: { onEdit: (task: TaskView) => void }) {
     await queryClient.invalidateQueries({ queryKey: ["assets"] });
   }
 
+  /** 取消为尽力而为：终态冲突(409)交给下一次轮询纠正，不打断用户 */
+  async function cancelTask(task: TaskView) {
+    try {
+      await api.cancelTask(task.id);
+    } catch {
+      /* 已终态或网络抖动：轮询会同步真实状态 */
+    }
+    await queryClient.invalidateQueries({ queryKey: ["tasks"] });
+  }
+
   async function resubmit(task: TaskView) {
     await api.createTask({
       modelKey: task.modelKey,
@@ -71,7 +81,7 @@ export function ResultsArea({ onEdit }: { onEdit: (task: TaskView) => void }) {
       ) : (
         <div className="space-y-4 px-6 pb-8">
           {tasks.map((t) => (
-            <TaskCard key={t.id} task={t} model={modelOf(t)} onRegenerate={(x) => void resubmit(x)} onEdit={onEdit} onDelete={(x) => setPendingDelete(x)} />
+            <TaskCard key={t.id} task={t} model={modelOf(t)} onRegenerate={(x) => void resubmit(x)} onEdit={onEdit} onDelete={(x) => setPendingDelete(x)} onCancel={(x) => void cancelTask(x)} />
           ))}
         </div>
       )}

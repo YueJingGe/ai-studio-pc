@@ -5,7 +5,7 @@ import { buildApp } from "./app.js";
 import { createDb } from "./db/client.js";
 import { loadEnv } from "./env.js";
 import { InProcessQueue } from "./engine/queue.js";
-import { getProvider } from "./providers/registry.js";
+import { buildProviders } from "./providers/registry.js";
 
 async function main() {
   const env = loadEnv();
@@ -14,7 +14,7 @@ async function main() {
   const app = await buildApp({
     env,
     db,
-    provider: getProvider(env),
+    providers: buildProviders(env),
     queue: new InProcessQueue(2),
     persist,
   });

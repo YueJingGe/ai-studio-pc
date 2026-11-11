@@ -2,18 +2,20 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
-import { CreateTaskInput } from "@ai-studio/contracts";
+import { CreateTaskInput, type TaskStatus } from "@ai-studio/contracts";
 import { desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { assets, models, tasks } from "../db/schema.js";
 import type { InProcessQueue } from "../engine/queue.js";
 import { getTaskView, runTask } from "../engine/runner.js";
-import type { ProviderAdapter } from "../providers/base.js";
+import { assertTransition, isTerminal } from "../engine/stateMachine.js";
+import type { ProviderRef } from "../providers/base.js";
+import { providerByName, type ProviderMap } from "../providers/registry.js";
 
 export interface TasksDeps {
   db: Db;
   queue: InProcessQueue;
-  provider: ProviderAdapter;
+  providers: ProviderMap;
   persist: () => void;
   storageDir: string;
 }
@@ -49,6 +51,19 @@ export function tasksRoute(app: FastifyInstance, deps: TasksDeps): void {
         requestId: request.id,
       });
     }
+    // 执行通道：payload.provider（缺省 mock）→ 启动时构建的实例；未构建（如 dashscope 缺 key）直接 400
+    const providerKey = input.provider ?? "mock";
+    const provider = deps.providers.get(providerKey);
+    if (!provider) {
+      return reply.status(400).send({
+        code: "PROVIDER_UNAVAILABLE",
+        message:
+          providerKey === "dashscope"
+            ? "dashscope 不可用：服务端未配置 DASHSCOPE_API_KEY"
+            : `provider 不可用: ${providerKey}`,
+        requestId: request.id,
+      });
+    }
     const model = deps.db.select().from(models).where(eq(models.modelKey, input.modelKey)).all()[0];
     if (!model) {
       return reply.status(404).send({
@@ -78,7 +93,7 @@ export function tasksRoute(app: FastifyInstance, deps: TasksDeps): void {
       })
       .run();
     deps.persist();
-    deps.queue.push(() => runTask({ db: deps.db, provider: deps.provider, persist: deps.persist }, id));
+    deps.queue.push(() => runTask({ db: deps.db, providers: deps.providers, persist: deps.persist }, id, provider.name));
     const view = getTaskView(deps.db, id);
     return reply.status(202).send({ task: view });
   });
@@ -100,6 +115,34 @@ export function tasksRoute(app: FastifyInstance, deps: TasksDeps): void {
     for (const a of assetRows) unlinkIfUnreferenced(deps, a.url);
     deps.persist();
     return { ok: true };
+  });
+
+  /** 取消任务：仅非终态可取消；runner 每轮轮询前会读到 canceled 并自行停手，provider.cancel 为尽力而为 */
+  app.post("/api/tasks/:id/cancel", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const row = deps.db.select().from(tasks).where(eq(tasks.id, id)).all()[0];
+    if (!row) {
+      return reply.status(404).send({ code: "TASK_NOT_FOUND", message: `任务不存在: ${id}`, requestId: request.id });
+    }
+    const status = row.status as TaskStatus;
+    if (isTerminal(status)) {
+      return reply.status(409).send({ code: "TASK_ALREADY_TERMINAL", message: `任务已处于终态(${status})，无法取消`, requestId: request.id });
+    }
+    assertTransition(status, "canceled");
+    deps.db.update(tasks).set({ status: "canceled", updatedAt: Date.now() }).where(eq(tasks.id, id)).run();
+    deps.persist();
+    if (row.providerRefJson) {
+      const ref = JSON.parse(row.providerRefJson) as ProviderRef;
+      const target = providerByName(deps.providers, ref.provider);
+      if (target?.cancel) {
+        try {
+          await target.cancel(ref);
+        } catch (e) {
+          request.log.warn({ err: e }, "provider cancel 失败（本地已置 canceled，忽略）");
+        }
+      }
+    }
+    return { task: getTaskView(deps.db, id) };
   });
 
   app.get("/api/tasks/:id", async (request, reply) => {

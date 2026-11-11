@@ -1,4 +1,4 @@
-import { Download, ImagePlus, PencilLine, RefreshCw, Trash2 } from "lucide-react";
+import { Ban, Download, ImagePlus, PencilLine, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ModelInfo, TaskView } from "@ai-studio/contracts";
 import clsx from "clsx";
@@ -36,9 +36,13 @@ export interface TaskCardProps {
   onRegenerate?: (task: TaskView) => void;
   onEdit?: (task: TaskView) => void;
   onDelete?: (task: TaskView) => void;
+  onCancel?: (task: TaskView) => void;
 }
 
-export function TaskCard({ task, model, onRegenerate, onEdit, onDelete }: TaskCardProps) {
+/** 可取消状态：排队中与生成中 */
+const CANCELABLE: TaskView["status"][] = ["pending", "running"];
+
+export function TaskCard({ task, model, onRegenerate, onEdit, onDelete, onCancel }: TaskCardProps) {
   const percent = useSimulatedPercent(task.status === "running", task.createdAt);
   return (
     <article aria-label={`任务 ${task.id.slice(0, 8)}`} className="rounded-2xl bg-[var(--panel)] p-4">
@@ -100,6 +104,12 @@ export function TaskCard({ task, model, onRegenerate, onEdit, onDelete }: TaskCa
         </div>
       ) : null}
 
+      {task.status === "canceled" ? (
+        <div className="flex items-center gap-2 rounded-xl bg-[var(--panel-2)] px-4 py-3 text-sm text-zinc-400">
+          <Ban size={15} /> 已取消，未产出资产
+        </div>
+      ) : null}
+
       {task.status === "failed" ? (
         <div className="flex items-center justify-between rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-300">
           <span className="line-clamp-1">{task.error ?? "生成失败"}</span>
@@ -107,6 +117,11 @@ export function TaskCard({ task, model, onRegenerate, onEdit, onDelete }: TaskCa
       ) : null}
 
       <div className="mt-3 flex items-center gap-2">
+        {onCancel && CANCELABLE.includes(task.status) ? (
+          <button onClick={() => onCancel(task)} aria-label="取消生成" className="flex items-center gap-1.5 rounded-lg bg-[var(--panel-2)] px-3 py-2 text-sm text-zinc-300 hover:text-white">
+            <Ban size={14} /> 取消生成
+          </button>
+        ) : null}
         {onRegenerate ? (
           <button onClick={() => onRegenerate(task)} className="flex items-center gap-1.5 rounded-lg bg-[var(--panel-2)] px-3 py-2 text-sm text-zinc-200 hover:text-white">
             <RefreshCw size={14} /> 再次生成

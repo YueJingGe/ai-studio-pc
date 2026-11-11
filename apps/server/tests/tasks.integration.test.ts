@@ -40,7 +40,7 @@ describe("tasks integration (mock provider)", () => {
     const app = await buildApp({
       env: { ...env } as never,
       db,
-      provider: new MockProvider(),
+      providers: new Map([["mock", new MockProvider()]]),
       queue: new InProcessQueue(2),
       persist,
     });
@@ -52,7 +52,7 @@ describe("tasks integration (mock provider)", () => {
     });
     expect(created.statusCode).toBe(202);
     const task = (created.json() as { task: { id: string; status: string; credit: number } }).task;
-    expect(task.status).toBe("pending");
+    expect(task.status).toBe("running");
     expect(task.credit).toBe(0); // 积分逻辑已移除
 
     // 轮询至终态
@@ -145,7 +145,7 @@ describe("runner 异常兜底", () => {
     const app = await buildApp({
       env: { ...env } as never,
       db,
-      provider: throwing,
+      providers: new Map([["mock", throwing]]),
       queue: new InProcessQueue(2),
       persist,
     });
@@ -164,6 +164,45 @@ describe("runner 异常兜底", () => {
       if (status === "failed") expect(t.error).toContain("Model not exist");
     }
     expect(status).toBe("failed");
+    await app.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("选择未构建的 dashscope 通道返回 400 PROVIDER_UNAVAILABLE", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aistudio-provider-"));
+    const { db, persist } = await createDb(path.join(dir, "studio.db"));
+    db.insert(models)
+      .values({
+        modelKey: "qwen-image-mock",
+        name: "Qwen-Image 3.0（Mock）",
+        type: "image",
+        desc: "test",
+        tag: "New",
+        price: 1,
+        capabilitiesJson: JSON.stringify({ supportsPrompt: true, requiresInputs: [] }),
+        paramsJson: JSON.stringify({ sizes: ["1K"], ratios: ["1:1"], maxCount: 4 }),
+      })
+      .run();
+    const env = {
+      PORT: 0,
+      HOST: "127.0.0.1",
+      DATA_DIR: dir,
+      STORAGE_DIR: path.join(dir, "storage"),
+    } as const;
+    const app = await buildApp({
+      env: { ...env } as never,
+      db,
+      providers: new Map([["mock", new MockProvider()]]),
+      queue: new InProcessQueue(2),
+      persist,
+    });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { modelKey: "qwen-image-mock", prompt: "x", params: { size: "1K", ratio: "1:1", count: 1 }, provider: "dashscope" },
+    });
+    expect(res.statusCode).toBe(400);
+    expect((res.json() as { code: string }).code).toBe("PROVIDER_UNAVAILABLE");
     await app.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });

@@ -13,13 +13,15 @@ const TILE_GRADIENTS = [
 ];
 
 export function ModelSelect() {
-  const { data } = useQuery({ queryKey: ["models"], queryFn: () => api.models() });
+  const { provider, modelKey, set } = useGenDraft();
+  const { data } = useQuery({ queryKey: ["models", provider], queryFn: () => api.models(provider) });
   const models = (data?.models ?? []).filter((m) => m.type === "image");
-  const { modelKey, set } = useGenDraft();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    if (!modelKey && models.length > 0) {
+    // 首次进入或切换执行通道后当前模型不在新列表（如 mock→dashscope 的 Mock 项）：重置为第一个
+    if (models.length === 0) return;
+    if (!modelKey || !models.some((m) => m.modelKey === modelKey)) {
       const first = models[0];
       if (first) set({ modelKey: first.modelKey, size: first.params.sizes[0] ?? "1K", ratio: first.params.ratios[0] ?? "原始" });
     }

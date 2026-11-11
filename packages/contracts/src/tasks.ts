@@ -18,6 +18,8 @@ export const CreateTaskInput = z.object({
   prompt: z.string().max(2000).optional(),
   params: TaskParams,
   refImages: z.array(z.string()).max(4).optional(),
+  /** 执行通道：mock 演示 / dashscope 真实调用；缺省 mock */
+  provider: z.enum(["mock", "dashscope"]).optional(),
 });
 export type CreateTaskInput = z.infer<typeof CreateTaskInput>;
 

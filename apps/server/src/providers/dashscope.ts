@@ -2,15 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CreateTaskInput } from "@ai-studio/contracts";
 import type { ProviderAdapter, ProviderPollResult, ProviderRef } from "./base.js";
+import { providerModelFor } from "../config/modelRegistry.js";
 import { Cassette, type CassetteMode } from "./cassette.js";
 
 export interface DashScopeOptions {
+  /** 实例名（env PROVIDER_DASHSCOPE 的值）；缺省 "dashscope" */
+  name?: string;
   apiKey: string;
   storageDir: string;
   cassetteDir: string;
   cassetteMode: CassetteMode;
-  /** 模型 ID，百炼控制台模型广场可查（默认 qwen-image） */
-  model?: string;
   /** 网关域名；控制台示例若给专属域名可覆盖 */
   baseUrl?: string;
 }
@@ -53,11 +54,12 @@ interface PollResponse {
  * 密钥仅存于内存；cassette 录放保证 CI 确定性（ADR-003/004）。
  */
 export class DashScopeProvider implements ProviderAdapter {
-  readonly name = "dashscope";
+  readonly name: string;
   private readonly cassette: Cassette;
 
   constructor(private readonly opts: DashScopeOptions) {
     if (!opts.apiKey) throw new Error("DashScopeProvider 需要 DASHSCOPE_API_KEY");
+    this.name = opts.name ?? "dashscope";
     this.cassette = new Cassette(opts.cassetteDir, opts.cassetteMode);
   }
 
@@ -128,7 +130,7 @@ export class DashScopeProvider implements ProviderAdapter {
     if (input.prompt) content.push({ text: input.prompt });
     if (content.length === 0) throw new Error("提示词与参考图至少提供一项");
     const body = {
-      model: this.opts.model ?? "qwen-image",
+      model: providerModelFor(input.modelKey),
       input: { messages: [{ role: "user", content }] },
       parameters: {
         size: pixelsFor(input.params.size, input.params.ratio),

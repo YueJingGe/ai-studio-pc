@@ -11,12 +11,12 @@ import { assetsRoute } from "./modules/assets.route.js";
 import { modelsRoute } from "./modules/models.route.js";
 import { tasksRoute } from "./modules/tasks.route.js";
 import { uploadsRoute } from "./modules/uploads.route.js";
-import type { ProviderAdapter } from "./providers/base.js";
+import { providerOptions, type ProviderMap } from "./providers/registry.js";
 
 export interface AppDeps {
   env: Env;
   db: Db;
-  provider: ProviderAdapter;
+  providers: ProviderMap;
   queue: InProcessQueue;
   persist: () => void;
 }
@@ -63,7 +63,9 @@ export async function buildApp(deps: AppDeps) {
     decorateReply: false,
   });
 
-  app.get("/api/health", async () => ({ ok: true, provider: deps.provider.name }));
+  app.get("/api/health", async () => ({ ok: true, providers: providerOptions(deps.env, deps.providers) }));
+  /** 前端 provider 下拉数据源：逻辑 key + 实例名 + 是否可用 */
+  app.get("/api/providers", async () => ({ providers: providerOptions(deps.env, deps.providers) }));
   modelsRoute(app, deps.db);
   tasksRoute(app, { ...deps, storageDir: deps.env.STORAGE_DIR });
   assetsRoute(app, deps.db, deps.env.STORAGE_DIR, deps.persist);

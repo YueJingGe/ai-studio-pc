@@ -10,15 +10,30 @@ interface MockState {
 
 /** demo/E2E 底座：人工延迟模拟 排队→生成中→成功；taskId 以 fail 结尾时模拟失败 */
 export class MockProvider implements ProviderAdapter {
-  readonly name = "mock";
+  readonly name: string;
   private readonly state = new Map<string, MockState>();
+  private readonly canceled = new Set<string>();
+
+  constructor(name = "mock") {
+    this.name = name;
+  }
 
   async submit(input: CreateTaskInput & { taskId: string }): Promise<ProviderRef> {
     this.state.set(input.taskId, { startedAt: Date.now(), count: input.params.count });
     return { provider: this.name, ref: input.taskId };
   }
 
+  /** 取消：标记后 poll 立即返回终态（本地状态机已置 canceled，此处仅防御） */
+  async cancel(ref: ProviderRef): Promise<void> {
+    this.canceled.add(ref.ref);
+  }
+
+  isCanceled(ref: string): boolean {
+    return this.canceled.has(ref);
+  }
+
   async poll(ref: ProviderRef): Promise<ProviderPollResult> {
+    if (this.canceled.has(ref.ref)) return { status: "failed", error: "mock canceled" };
     const s = this.state.get(ref.ref) ?? { startedAt: Date.now(), count: 1 };
     const elapsed = Date.now() - s.startedAt;
     if (elapsed < 600) return { status: "pending" };

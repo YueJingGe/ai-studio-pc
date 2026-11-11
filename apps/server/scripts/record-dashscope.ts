@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { loadEnv } from "../src/env.js";
 import { CASSETTE_INPUT } from "../src/providers/cassetteInput.js";
+import { providerModelFor } from "../src/config/modelRegistry.js";
 import { DashScopeProvider } from "../src/providers/dashscope.js";
 
 async function main() {
@@ -14,7 +15,6 @@ async function main() {
     storageDir: tmp,
     cassetteDir: env.CASSETTE_DIR,
     cassetteMode: "record",
-    model: env.DASHSCOPE_IMAGE_MODEL,
     baseUrl: env.DASHSCOPE_BASE_URL,
   });
   const ref = await provider.submit({ ...CASSETTE_INPUT });
@@ -36,8 +36,8 @@ async function main() {
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   fs.mkdirSync(env.CASSETTE_DIR, { recursive: true });
-  fs.writeFileSync(path.join(env.CASSETTE_DIR, "meta.json"), JSON.stringify({ model: env.DASHSCOPE_IMAGE_MODEL }, null, 2));
-  console.log("[record] cassette saved:", env.CASSETTE_DIR, "model:", env.DASHSCOPE_IMAGE_MODEL);
+  fs.writeFileSync(path.join(env.CASSETTE_DIR, "meta.json"), JSON.stringify({ model: providerModelFor(CASSETTE_INPUT.modelKey) }, null, 2));
+  console.log("[record] cassette saved:", env.CASSETTE_DIR, "model:", providerModelFor(CASSETTE_INPUT.modelKey));
 }
 
 void main();

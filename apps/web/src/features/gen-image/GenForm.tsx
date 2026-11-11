@@ -3,13 +3,14 @@ import { useState } from "react";
 import { api } from "../../services/api";
 import { useGenDraft } from "../../stores/genDraft";
 import { ModelSelect } from "./ModelSelect";
+import { ProviderSelect } from "./ProviderSelect";
 import { ParamPanel } from "./ParamPanel";
 import { RefImageUpload } from "./RefImageUpload";
 
 export function GenForm({ onCreated }: { onCreated: (taskId: string) => void }) {
-  const { data } = useQuery({ queryKey: ["models"], queryFn: () => api.models() });
-  const queryClient = useQueryClient();
   const draft = useGenDraft();
+  const { data } = useQuery({ queryKey: ["models", draft.provider], queryFn: () => api.models(draft.provider) });
+  const queryClient = useQueryClient();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,6 +24,7 @@ export function GenForm({ onCreated }: { onCreated: (taskId: string) => void }) 
     try {
       const { task } = await api.createTask({
         modelKey: model.modelKey,
+        provider: draft.provider,
         prompt: draft.prompt.trim() || undefined,
         params: { size: draft.size, ratio: draft.ratio, count: draft.count },
         refImages: draft.refImages.length > 0 ? draft.refImages : undefined,
@@ -40,6 +42,7 @@ export function GenForm({ onCreated }: { onCreated: (taskId: string) => void }) 
   return (
     <div className="flex flex-1 flex-col gap-4 overflow-auto p-4">
       <ModelSelect />
+      <ProviderSelect />
       <RefImageUpload />
       <textarea
         value={draft.prompt}

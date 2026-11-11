@@ -45,6 +45,20 @@ describe("TaskCard 状态机渲染", () => {
     expect(screen.getByText("AI加速绘图中...")).toBeTruthy();
   });
 
+  it("生成中可取消；已取消态渲染终态面板且无取消按钮", () => {
+    const onCancel = vi.fn();
+    const running: TaskView = { ...base, status: "running", outputs: [] };
+    const { unmount } = render(<TaskCard task={running} onCancel={onCancel} />);
+    fireEvent.click(screen.getByRole("button", { name: /取消生成/ }));
+    expect(onCancel).toHaveBeenCalledWith(running);
+    unmount();
+
+    render(<TaskCard task={{ ...base, status: "canceled", outputs: [] }} onCancel={onCancel} />);
+    expect(screen.queryByRole("button", { name: /取消生成/ })).toBeNull();
+    expect(screen.getByText("已取消")).toBeTruthy();
+    expect(screen.getByText(/未产出资产/)).toBeTruthy();
+  });
+
   it("重新编辑回显回调", () => {
     const onEdit = vi.fn();
     render(<TaskCard task={base} onEdit={onEdit} />);
