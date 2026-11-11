@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CreateTaskInput } from "@ai-studio/contracts";
 import type { ProviderAdapter, ProviderPollResult, ProviderRef } from "./base.js";
-import { providerModelFor } from "../config/modelRegistry.js";
+import { MODEL_REGISTRY, providerModelFor } from "../config/modelRegistry.js";
 import { Cassette, type CassetteMode } from "./cassette.js";
 
 export interface DashScopeOptions {
@@ -29,8 +29,15 @@ const SIZE_MAP: Record<string, Record<string, string>> = {
   "2K": { "1:1": "2048*2048", "3:4": "1536*2048", "4:3": "2048*1536", "9:16": "1152*2048", "16:9": "2048*1152", 原始: "2048*2048" },
 };
 
-export function pixelsFor(size: string, ratio: string): string {
-  return SIZE_MAP[size]?.[ratio] ?? "1024*1024";
+/** wan2.6-t2i（万象 V2 新协议）：总像素须落在 [1280*1280, 1440*1440]；1K 取官方推荐值，2K 钳到上限档 */
+const WAN26_SIZE_MAP: Record<string, Record<string, string>> = {
+  "1K": { "1:1": "1280*1280", "3:4": "1104*1472", "4:3": "1472*1104", "9:16": "960*1696", "16:9": "1696*960", 原始: "1280*1280" },
+  "2K": { "1:1": "1440*1440", "3:4": "1200*1600", "4:3": "1600*1200", "9:16": "1088*1904", "16:9": "1904*1088", 原始: "1440*1440" },
+};
+
+export function pixelsFor(size: string, ratio: string, table: "qwen" | "wan26" = "qwen"): string {
+  const map = table === "wan26" ? WAN26_SIZE_MAP : SIZE_MAP;
+  return map[size]?.[ratio] ?? (table === "wan26" ? "1280*1280" : "1024*1024");
 }
 
 interface SubmitResponse {
@@ -55,6 +62,7 @@ interface PollResponse {
  */
 export class DashScopeProvider implements ProviderAdapter {
   readonly name: string;
+  readonly consumesQuota = true;
   private readonly cassette: Cassette;
 
   constructor(private readonly opts: DashScopeOptions) {
@@ -84,6 +92,19 @@ export class DashScopeProvider implements ProviderAdapter {
       this.cassette.save({ key, request: { method, path: apiPath, body: { body: body ?? null, asyncHeader } }, response: { status: res.status, json } });
     }
     return { status: res.status, json };
+  }
+
+  /** Throttling.* / 429 退避重试（wan 系列 QPS 低，异步被拒后立即补打易自限流） */
+  private async apiJsonWithRetry<T>(method: "GET" | "POST", apiPath: string, body?: unknown, asyncHeader = true): Promise<{ status: number; json: T }> {
+    const delays = [1500, 3000, 6000];
+    let last: { status: number; json: T } | null = null;
+    for (let attempt = 0; ; attempt += 1) {
+      last = await this.apiJson<T>(method, apiPath, body, asyncHeader);
+      const code = (last.json as { code?: string } | undefined)?.code ?? "";
+      const throttled = last.status === 429 || code.startsWith("Throttling");
+      if (!throttled || attempt >= delays.length) return last;
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
   }
 
   private extractImages(json: PollResponse): string[] {
@@ -129,40 +150,61 @@ export class DashScopeProvider implements ProviderAdapter {
     for (const u of input.refImages ?? []) content.push({ image: this.toDataUri(u) });
     if (input.prompt) content.push({ text: input.prompt });
     if (content.length === 0) throw new Error("提示词与参考图至少提供一项");
+    const entry = MODEL_REGISTRY.find((m) => m.modelKey === input.modelKey);
     const body = {
       model: providerModelFor(input.modelKey),
       input: { messages: [{ role: "user", content }] },
       parameters: {
-        size: pixelsFor(input.params.size, input.params.ratio),
+        size: pixelsFor(input.params.size, input.params.ratio, entry?.sizeTable ?? "qwen"),
         n: input.params.count,
         prompt_extend: false,
         seed: 42,
       },
     };
     const path = "/api/v1/services/aigc/multimodal-generation/generation";
-    const { status, json } = await this.apiJson<SubmitResponse>("POST", path, body);
-    const remoteTaskId = json.output?.task_id;
-    const msg = `${json.code ?? ""} ${json.message ?? ""}`;
-    // 账号/模型不支持异步时自动回退同步调用（qwen-image-3.0 双通道）
-    const asyncDenied = status !== 200 && /asynchronous/i.test(msg);
-    if (!asyncDenied && (status !== 200 || !remoteTaskId)) {
-      throw new Error(`dashscope submit 失败: ${msg}`.trim());
-    }
-    if (asyncDenied) {
-      const sync = await this.apiJson<PollResponse>("POST", path, body, false);
-      const images = this.extractImages(sync.json);
-      if (sync.status !== 200 || images.length === 0) {
-        throw new Error(`dashscope 同步调用失败: ${sync.json.code ?? sync.status} ${sync.json.output?.message ?? sync.json.message ?? ""}`.trim());
+    const failures: string[] = [];
+    const toRef = (payload: RefPayload): ProviderRef => ({ provider: this.name, ref: JSON.stringify(payload) });
+    /** 同步调用并下载输出；失败记录阶段错误返回 null */
+    const trySync = async (): Promise<RefPayload | null> => {
+      const { status, json } = await this.apiJsonWithRetry<PollResponse>("POST", path, body, false);
+      const images = this.extractImages(json);
+      if (status !== 200 || images.length === 0) {
+        failures.push(`sync: ${json.code ?? status} ${json.output?.message ?? json.message ?? ""}`.trim());
+        return null;
       }
       const outputs: string[] = [];
       for (let i = 0; i < images.length; i += 1) {
         outputs.push(await this.download(images[i] as string, `${input.taskId}-${i}.png`));
       }
-      const ref: RefPayload = { taskId: input.taskId, remoteTaskId: null, outputs };
-      return { provider: this.name, ref: JSON.stringify(ref) };
+      return { taskId: input.taskId, remoteTaskId: null, outputs };
+    };
+
+    // wan2.6 新协议官方推荐同步；同步失败再回退异步
+    if (entry?.syncFirst) {
+      const synced = await trySync();
+      if (synced) return toRef(synced);
+      const { status, json } = await this.apiJsonWithRetry<SubmitResponse>("POST", path, body, true);
+      const remoteTaskId = json.output?.task_id;
+      if (status === 200 && remoteTaskId) return toRef({ taskId: input.taskId, remoteTaskId });
+      failures.push(`async: ${json.code ?? status} ${json.message ?? ""}`.trim());
+      throw new Error(`dashscope 调用失败: ${failures.join(" | ")}`);
     }
-    const ref: RefPayload = { taskId: input.taskId, remoteTaskId: remoteTaskId as string };
-    return { provider: this.name, ref: JSON.stringify(ref) };
+
+    // 其余模型异步优先；账号/模型不支持异步时回退同步（qwen-image-3.0 双通道）
+    const { status, json } = await this.apiJsonWithRetry<SubmitResponse>("POST", path, body, true);
+    const remoteTaskId = json.output?.task_id;
+    const msg = `${json.code ?? ""} ${json.message ?? ""}`;
+    const asyncDenied = status !== 200 && /asynchronous/i.test(msg);
+    if (!asyncDenied && (status !== 200 || !remoteTaskId)) {
+      throw new Error(`dashscope submit 失败: ${msg}`.trim());
+    }
+    if (asyncDenied) {
+      failures.push(`async: ${msg}`.trim());
+      const synced = await trySync();
+      if (!synced) throw new Error(`dashscope 调用失败: ${failures.join(" | ")}`);
+      return toRef(synced);
+    }
+    return toRef({ taskId: input.taskId, remoteTaskId: remoteTaskId as string });
   }
 
   async poll(ref: ProviderRef): Promise<ProviderPollResult> {

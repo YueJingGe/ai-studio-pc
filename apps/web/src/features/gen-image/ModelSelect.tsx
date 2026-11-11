@@ -2,8 +2,22 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import clsx from "clsx";
+import type { ModelQuota } from "@ai-studio/contracts";
 import { api } from "../../services/api";
 import { useGenDraft } from "../../stores/genDraft";
+
+/** 免费额度徽标：无额度灰、用完红、其余灰白；到期时间写死自注册表 */
+function QuotaBadge({ quota }: { quota?: ModelQuota }) {
+  if (!quota) return null;
+  if (quota.total <= 0) return <span className="shrink-0 text-[10px] text-zinc-600">无免费额度</span>;
+  const exhausted = quota.remaining <= 0;
+  return (
+    <span className={clsx("shrink-0 text-[10px]", exhausted ? "text-red-400" : "text-zinc-500")}>
+      {`免费额度 ${quota.remaining}/${quota.total}`}
+      {quota.expireAt ? ` · ${quota.expireAt} 到期` : ""}
+    </span>
+  );
+}
 
 const TILE_GRADIENTS = [
   "from-indigo-500 to-purple-500",
@@ -46,7 +60,10 @@ export function ModelSelect() {
             <span className="truncate">{current?.name ?? "加载中…"}</span>
             {current?.tag ? <em className="not-italic rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">{current.tag}</em> : null}
           </span>
-          <span className="block truncate text-xs text-zinc-500">{current?.desc ?? ""}</span>
+          <span className="flex items-center gap-2 text-xs text-zinc-500">
+            <span className="truncate">{current?.desc ?? ""}</span>
+            <QuotaBadge quota={current?.quota} />
+          </span>
         </span>
         <ChevronDown size={16} className={clsx("shrink-0 text-zinc-500 transition-transform", open && "rotate-180")} />
       </button>
@@ -76,7 +93,10 @@ export function ModelSelect() {
                       <span className="truncate">{m.name}</span>
                       {m.tag ? <em className="not-italic rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">{m.tag}</em> : null}
                     </span>
-                    <span className="block truncate text-xs text-zinc-500">{m.desc}</span>
+                    <span className="flex items-center gap-2 text-xs text-zinc-500">
+                      <span className="truncate">{m.desc}</span>
+                      <QuotaBadge quota={m.quota} />
+                    </span>
                   </span>
                   {m.modelKey === current?.modelKey ? <Check size={16} className="shrink-0 text-zinc-100" /> : null}
                 </button>

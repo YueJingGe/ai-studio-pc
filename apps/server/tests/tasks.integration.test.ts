@@ -19,8 +19,8 @@ describe("tasks integration (mock provider)", () => {
 
     db.insert(models)
       .values({
-        modelKey: "qwen-image-mock",
-        name: "Qwen-Image 3.0（Mock）",
+        modelKey: "qwen-image-2.1-pro",
+        name: "Qwen-Image-2.1-Pro",
         type: "image",
         desc: "test",
         tag: "New",
@@ -48,7 +48,7 @@ describe("tasks integration (mock provider)", () => {
     const created = await app.inject({
       method: "POST",
       url: "/api/tasks",
-      payload: { modelKey: "qwen-image-mock", prompt: "一只猫", params: { size: "1K", ratio: "1:1", count: 2 } },
+      payload: { modelKey: "qwen-image-2.1-pro", prompt: "一只猫", params: { size: "1K", ratio: "1:1", count: 2 } },
     });
     expect(created.statusCode).toBe(202);
     const task = (created.json() as { task: { id: string; status: string; credit: number } }).task;
@@ -86,14 +86,14 @@ describe("tasks integration (mock provider)", () => {
     const imgOnly = await app.inject({
       method: "POST",
       url: "/api/tasks",
-      payload: { modelKey: "qwen-image-mock", params: { size: "1K", ratio: "1:1", count: 1 }, refImages: ["/static/mock/mock-1.svg"] },
+      payload: { modelKey: "qwen-image-2.1-pro", params: { size: "1K", ratio: "1:1", count: 1 }, refImages: ["/static/mock/mock-1.svg"] },
     });
     expect(imgOnly.statusCode).toBe(202);
     // 空输入（无 prompt 无图）应 400
     const empty = await app.inject({
       method: "POST",
       url: "/api/tasks",
-      payload: { modelKey: "qwen-image-mock", params: { size: "1K", ratio: "1:1", count: 1 } },
+      payload: { modelKey: "qwen-image-2.1-pro", params: { size: "1K", ratio: "1:1", count: 1 } },
     });
     expect(empty.statusCode).toBe(400);
 
@@ -173,8 +173,8 @@ describe("runner 异常兜底", () => {
     const { db, persist } = await createDb(path.join(dir, "studio.db"));
     db.insert(models)
       .values({
-        modelKey: "qwen-image-mock",
-        name: "Qwen-Image 3.0（Mock）",
+        modelKey: "qwen-image-2.1-pro",
+        name: "Qwen-Image-2.1-Pro",
         type: "image",
         desc: "test",
         tag: "New",
@@ -199,7 +199,7 @@ describe("runner 异常兜底", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/tasks",
-      payload: { modelKey: "qwen-image-mock", prompt: "x", params: { size: "1K", ratio: "1:1", count: 1 }, provider: "dashscope" },
+      payload: { modelKey: "qwen-image-2.1-pro", prompt: "x", params: { size: "1K", ratio: "1:1", count: 1 }, provider: "dashscope" },
     });
     expect(res.statusCode).toBe(400);
     expect((res.json() as { code: string }).code).toBe("PROVIDER_UNAVAILABLE");

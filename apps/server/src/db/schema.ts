@@ -14,6 +14,8 @@ export const models = sqliteTable("models", {
 export const tasks = sqliteTable("tasks", {
   id: text("id").primaryKey(),
   modelKey: text("model_key").notNull(),
+  /** 创建时的执行通道（逻辑名）；额度扣减/退回依据，不下发前端 */
+  provider: text("provider").notNull().default("mock"),
   status: text("status").notNull(),
   prompt: text("prompt").notNull(),
   paramsJson: text("params_json").notNull(),
@@ -33,4 +35,10 @@ export const assets = sqliteTable("assets", {
   taskId: text("task_id").notNull(),
   modelKey: text("model_key").notNull(),
   createdAt: integer("created_at").notNull(),
+});
+
+/** 免费额度自记账：仅存运行期可变的 remaining；total/expireAt 写死在注册表 */
+export const quotas = sqliteTable("quotas", {
+  modelKey: text("model_key").primaryKey(),
+  remaining: integer("remaining").notNull(),
 });

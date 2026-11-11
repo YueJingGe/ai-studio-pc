@@ -11,6 +11,7 @@ interface MockState {
 /** demo/E2E 底座：人工延迟模拟 排队→生成中→成功；taskId 以 fail 结尾时模拟失败 */
 export class MockProvider implements ProviderAdapter {
   readonly name: string;
+  readonly consumesQuota = false;
   private readonly state = new Map<string, MockState>();
   private readonly canceled = new Set<string>();
 

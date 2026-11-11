@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
-import { CreateTaskInput, type TaskStatus } from "@ai-studio/contracts";
+import { CreateTaskInput, type ProviderKey, type TaskStatus } from "@ai-studio/contracts";
 import { desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { assets, models, tasks } from "../db/schema.js";
+import { assets, models, quotas, tasks } from "../db/schema.js";
 import type { InProcessQueue } from "../engine/queue.js";
 import { getTaskView, runTask } from "../engine/runner.js";
 import { assertTransition, isTerminal } from "../engine/stateMachine.js";
 import type { ProviderRef } from "../providers/base.js";
+import { MODEL_REGISTRY } from "../config/modelRegistry.js";
 import { providerByName, type ProviderMap } from "../providers/registry.js";
 
 export interface TasksDeps {
@@ -72,6 +73,17 @@ export function tasksRoute(app: FastifyInstance, deps: TasksDeps): void {
         requestId: request.id,
       });
     }
+    // 免费额度自记账：真实通道提交即按张数扣减（失败/未提交取消时退回）
+    if (provider.consumesQuota) {
+      const q = deps.db.select().from(quotas).where(eq(quotas.modelKey, input.modelKey)).all()[0];
+      if (q) {
+        deps.db
+          .update(quotas)
+          .set({ remaining: Math.max(0, q.remaining - input.params.count) })
+          .where(eq(quotas.modelKey, input.modelKey))
+          .run();
+      }
+    }
     const now = Date.now();
     const id = randomUUID();
     const credit = 0; // 积分逻辑已按需求移除（P2 再议）
@@ -80,6 +92,7 @@ export function tasksRoute(app: FastifyInstance, deps: TasksDeps): void {
       .values({
         id,
         modelKey: input.modelKey,
+        provider: providerKey,
         status: "pending",
         prompt: input.prompt,
         paramsJson: JSON.stringify(input.params),
@@ -130,6 +143,22 @@ export function tasksRoute(app: FastifyInstance, deps: TasksDeps): void {
     }
     assertTransition(status, "canceled");
     deps.db.update(tasks).set({ status: "canceled", updatedAt: Date.now() }).where(eq(tasks.id, id)).run();
+    // 尚未提交到 provider（无 ref）即取消：真实通道退回提交时扣的额度
+    if (!row.providerRefJson) {
+      const p = deps.providers.get(row.provider as ProviderKey);
+      if (p?.consumesQuota) {
+        const count = (JSON.parse(row.paramsJson) as { count?: number }).count ?? 1;
+        const entry = MODEL_REGISTRY.find((m) => m.modelKey === row.modelKey);
+        const q = deps.db.select().from(quotas).where(eq(quotas.modelKey, row.modelKey)).all()[0];
+        if (entry?.quota && q) {
+          deps.db
+            .update(quotas)
+            .set({ remaining: Math.min(entry.quota.total, q.remaining + count) })
+            .where(eq(quotas.modelKey, row.modelKey))
+            .run();
+        }
+      }
+    }
     deps.persist();
     if (row.providerRefJson) {
       const ref = JSON.parse(row.providerRefJson) as ProviderRef;

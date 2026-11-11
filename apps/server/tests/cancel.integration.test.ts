@@ -15,8 +15,8 @@ async function setup() {
   const { db, persist, sqlite } = await createDb(path.join(dir, "studio.db"));
   db.insert(models)
     .values({
-      modelKey: "qwen-image-mock",
-      name: "Qwen-Image 3.0（Mock）",
+      modelKey: "qwen-image-2.1-pro",
+      name: "Qwen-Image-2.1-Pro",
       type: "image",
       desc: "t",
       tag: "New",
@@ -48,7 +48,7 @@ async function createTask(app: Awaited<ReturnType<typeof setup>>["app"], prompt:
     method: "POST",
     url: "/api/tasks",
     payload: {
-      modelKey: "qwen-image-mock",
+      modelKey: "qwen-image-2.1-pro",
       prompt,
       params: { size: "1K", ratio: "1:1", count: 1 },
     },

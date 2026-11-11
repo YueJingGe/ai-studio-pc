@@ -13,6 +13,8 @@ export type ProviderPollResult =
 
 export interface ProviderAdapter {
   readonly name: string;
+  /** 真实计费通道：成功出图后扣减免费额度（mock 不扣） */
+  readonly consumesQuota?: boolean;
   submit(input: CreateTaskInput & { taskId: string }): Promise<ProviderRef>;
   poll(ref: ProviderRef): Promise<ProviderPollResult>;
   cancel?(ref: ProviderRef): Promise<void>;

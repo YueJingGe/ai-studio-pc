@@ -31,6 +31,7 @@ export function GenForm({ onCreated }: { onCreated: (taskId: string) => void }) 
       });
       onCreated(task.id);
       await queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      await queryClient.invalidateQueries({ queryKey: ["models"] }); // 提交即扣额度，徽标同步
       useGenDraft.getState().set({ prompt: "", refImages: [] });
     } catch (e) {
       setError(e instanceof Error ? e.message : "提交失败");

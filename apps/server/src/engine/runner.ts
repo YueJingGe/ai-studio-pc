@@ -1,8 +1,9 @@
 import { eq } from "drizzle-orm";
-import { ModelType, type AssetType, type TaskView } from "@ai-studio/contracts";
+import { ModelType, type AssetType, type ProviderKey, type TaskView } from "@ai-studio/contracts";
 import type { Db } from "../db/client.js";
-import { assets, models, tasks } from "../db/schema.js";
+import { assets, models, quotas, tasks } from "../db/schema.js";
 import type { ProviderRef } from "../providers/base.js";
+import { MODEL_REGISTRY } from "../config/modelRegistry.js";
 import { providerByName, type ProviderMap } from "../providers/registry.js";
 import { assertTransition, isTerminal } from "./stateMachine.js";
 
@@ -35,6 +36,16 @@ export function getTaskView(db: Db, id: string): TaskView | null {
   return row ? rowToView(row) : null;
 }
 
+/** 免费额度退回：提交时已扣，任务终态失败时按 params.count 退（封顶 total） */
+function refundQuota(db: Db, modelKey: string, paramsJson: string): void {
+  const entry = MODEL_REGISTRY.find((m) => m.modelKey === modelKey);
+  if (!entry?.quota) return;
+  const q = db.select().from(quotas).where(eq(quotas.modelKey, modelKey)).all()[0];
+  if (!q) return;
+  const count = (JSON.parse(paramsJson) as { count?: number }).count ?? 1;
+  db.update(quotas).set({ remaining: Math.min(entry.quota.total, q.remaining + count) }).where(eq(quotas.modelKey, modelKey)).run();
+}
+
 /** 资产类型取自模型注册表 type（缺失兜底 image）；不再靠 modelKey 前缀猜 */
 export function assetTypeOf(db: Db, modelKey: string): AssetType {
   const modelRow = db.select().from(models).where(eq(models.modelKey, modelKey)).all()[0];
@@ -58,6 +69,7 @@ export async function runTask(deps: RunnerDeps, taskId: string, providerName: st
         .set({ status: "failed", error: e instanceof Error ? e.message : String(e), updatedAt: Date.now() })
         .where(eq(tasks.id, taskId))
         .run();
+      if (deps.providers.get(row.provider as ProviderKey)?.consumesQuota) refundQuota(db, row.modelKey, row.paramsJson);
       persist();
     }
   }
@@ -139,6 +151,7 @@ async function runTaskInner(deps: RunnerDeps, taskId: string, providerName: stri
       .set({ status: "failed", error: result.error, updatedAt: now })
       .where(eq(tasks.id, taskId))
       .run();
+    if (deps.providers.get(row.provider as ProviderKey)?.consumesQuota) refundQuota(db, row.modelKey, row.paramsJson);
     deps.persist();
     return;
   }

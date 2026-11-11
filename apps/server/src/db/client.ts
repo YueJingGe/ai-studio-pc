@@ -24,6 +24,12 @@ export async function createDb(file: string): Promise<StudioDb> {
   const data = fs.existsSync(file) ? new Uint8Array(fs.readFileSync(file)) : undefined;
   const sqlite = new SQL.Database(data);
   sqlite.exec(SCHEMA_DDL);
+  // 增量迁移：tasks 记录创建时的执行通道（提交即扣额度/取消退回需要）；已存在列时忽略
+  try {
+    sqlite.exec("ALTER TABLE tasks ADD COLUMN provider TEXT NOT NULL DEFAULT 'mock'");
+  } catch {
+    /* column exists */
+  }
   const db = createDrizzle(sqlite);
   const persist = () => {
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });

@@ -1,6 +1,6 @@
 export const MOCK_MODEL = {
-  modelKey: "qwen-image-mock",
-  name: "Qwen-Image 3.0（Mock）",
+  modelKey: "qwen-image-2.1-pro",
+  name: "Qwen-Image-2.1-Pro",
   type: "image",
   desc: "测试模型",
   tag: "New",
@@ -12,7 +12,7 @@ export const MOCK_MODEL = {
 export function makeTask(overrides: Partial<{ prompt: string; status: string }> = {}) {
   return {
     id: "t1",
-    modelKey: "qwen-image-mock",
+    modelKey: "qwen-image-2.1-pro",
     status: overrides.status ?? "pending",
     prompt: overrides.prompt ?? "一只猫",
     params: { size: "1K", ratio: "原始", count: 1 },

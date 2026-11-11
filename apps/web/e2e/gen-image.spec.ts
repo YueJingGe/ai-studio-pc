@@ -14,7 +14,7 @@ test("图片生成全链路（mock provider）", async ({ page }) => {
   await page.goto("/gen");
 
   // 模型选择器加载注册表
-  await expect(page.getByText("Qwen-Image 3.0（Mock）").first()).toBeVisible();
+  await expect(page.getByText("Qwen-Image-2.1-Pro").first()).toBeVisible();
 
   // 提交前禁用
   const submitBtn = page.getByRole("button", { name: "立即生成" });

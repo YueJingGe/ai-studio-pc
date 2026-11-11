@@ -5,7 +5,7 @@ import { TaskCard } from "../src/features/gen-image/TaskCard";
 
 const base: TaskView = {
   id: "abcdef12-3456",
-  modelKey: "qwen-image-mock",
+  modelKey: "qwen-image-2.1-pro",
   status: "succeeded",
   prompt: "一只猫",
   params: { size: "1K", ratio: "1:1", count: 2 },

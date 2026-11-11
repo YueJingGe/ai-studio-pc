@@ -9,7 +9,8 @@
     "reset": "tsx src/db/reset.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "record:cassette": "tsx scripts/record-dashscope.ts"
+    "record:cassette": "tsx scripts/record-dashscope.ts",
+    "quota:set": "tsx scripts/quota-set.ts"
   },
   "dependencies": {
     "@ai-studio/contracts": "workspace:*",

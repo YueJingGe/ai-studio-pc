@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { TERMINAL_STATUSES, type TaskView } from "@ai-studio/contracts";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import clsx from "clsx";
 import { EmptyState } from "../../components/EmptyState";
 import { backoffInterval } from "../../hooks/useTaskQuery";
 import { api } from "../../services/api";
+import { useGenDraft } from "../../stores/genDraft";
 import { TaskCard } from "./TaskCard";
 
 type Filter = "all" | "video" | "image";
@@ -27,6 +28,21 @@ export function ResultsArea({ onEdit }: { onEdit: (task: TaskView) => void }) {
     },
   });
 
+  // 任务新进入终态（失败/取消会退回额度）→ 刷新模型额度徽标，免手动刷新页面
+  const statusesRef = useRef<Record<string, string>>({});
+  useEffect(() => {
+    const prev = statusesRef.current;
+    const next: Record<string, string> = {};
+    let newlyTerminal = false;
+    for (const t of data?.tasks ?? []) {
+      next[t.id] = t.status;
+      const was = prev[t.id];
+      if (was && was !== t.status && (TERMINAL_STATUSES as readonly string[]).includes(t.status)) newlyTerminal = true;
+    }
+    statusesRef.current = next;
+    if (newlyTerminal) void queryClient.invalidateQueries({ queryKey: ["models"] });
+  }, [data, queryClient]);
+
   const modelOf = (t: TaskView) => modelsData?.models.find((m) => m.modelKey === t.modelKey);
   const typeOf = (t: TaskView) => modelOf(t)?.type ?? "image";
   const tasks = (data?.tasks ?? []).filter((t) => (filter === "all" ? true : typeOf(t) === filter));
@@ -47,12 +63,15 @@ export function ResultsArea({ onEdit }: { onEdit: (task: TaskView) => void }) {
     await queryClient.invalidateQueries({ queryKey: ["tasks"] });
   }
 
+  /** 再次生成：仅复用原任务提示词；执行通道/模型/参数/参考图均取当前表单选择 */
   async function resubmit(task: TaskView) {
+    const draft = useGenDraft.getState();
     await api.createTask({
-      modelKey: task.modelKey,
+      modelKey: draft.modelKey ?? task.modelKey,
+      provider: draft.provider,
       prompt: task.prompt,
-      params: task.params,
-      refImages: task.refImages.length > 0 ? task.refImages : undefined,
+      params: { size: draft.size, ratio: draft.ratio, count: draft.count },
+      refImages: draft.refImages.length > 0 ? draft.refImages : undefined,
     });
     await queryClient.invalidateQueries({ queryKey: ["tasks"] });
   }
