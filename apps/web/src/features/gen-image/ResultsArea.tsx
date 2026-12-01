@@ -11,10 +11,13 @@ import { TaskCard } from "./TaskCard";
 
 type Filter = "all" | "video" | "image";
 
-export function ResultsArea({ onEdit }: { onEdit: (task: TaskView) => void }) {
-  const [filter, setFilter] = useState<Filter>("all");
+export function ResultsArea({ mode, onEdit }: { mode: "image" | "video"; onEdit: (task: TaskView) => void }) {
+  const [filter, setFilter] = useState<Filter>(mode);
   const [pendingDelete, setPendingDelete] = useState<TaskView | null>(null);
   const queryClient = useQueryClient();
+
+  // 切换生成 Tab 时结果区默认筛选同类型（用户仍可手动切回全部）
+  useEffect(() => setFilter(mode), [mode]);
 
   const { data: modelsData } = useQuery({ queryKey: ["models"], queryFn: () => api.models() });
   const { data } = useQuery({
@@ -63,15 +66,27 @@ export function ResultsArea({ onEdit }: { onEdit: (task: TaskView) => void }) {
     await queryClient.invalidateQueries({ queryKey: ["tasks"] });
   }
 
-  /** 再次生成：仅复用原任务提示词；执行通道/模型/参数/参考图均取当前表单选择 */
+  /** 再次生成：优先用当前表单中同类型的模型与参数；跨类型时回退原任务配置 */
   async function resubmit(task: TaskView) {
     const draft = useGenDraft.getState();
+    const taskType = typeOf(task);
+    const draftModel = modelsData?.models.find((m) => m.modelKey === draft.modelKey);
+    const useDraft = draftModel?.type === taskType;
+    const params = useDraft
+      ? {
+          size: draft.size,
+          ratio: draft.ratio,
+          count: taskType === "video" ? 1 : draft.count,
+          ...(taskType === "video" ? { duration: draft.duration, audio: draft.audio } : {}),
+        }
+      : task.params;
     await api.createTask({
-      modelKey: draft.modelKey ?? task.modelKey,
+      modelKey: useDraft && draft.modelKey ? draft.modelKey : task.modelKey,
       provider: draft.provider,
       prompt: task.prompt,
-      params: { size: draft.size, ratio: draft.ratio, count: draft.count },
-      refImages: draft.refImages.length > 0 ? draft.refImages : undefined,
+      params,
+      refImages: taskType === "image" ? (useDraft && draft.refImages.length > 0 ? draft.refImages : task.refImages) : undefined,
+      refMedia: taskType === "video" ? (useDraft && draft.refMedia.length > 0 ? draft.refMedia : task.refMedia) : undefined,
     });
     await queryClient.invalidateQueries({ queryKey: ["tasks"] });
   }
@@ -96,7 +111,7 @@ export function ResultsArea({ onEdit }: { onEdit: (task: TaskView) => void }) {
         ))}
       </div>
       {tasks.length === 0 ? (
-        <EmptyState text="暂无生成结果" />
+        <EmptyState text="快去开启你的创作之旅吧～" />
       ) : (
         <div className="space-y-4 px-6 pb-8">
           {tasks.map((t) => (

@@ -17,11 +17,32 @@ export interface ModelRegistryEntry {
   sizeTable?: "qwen" | "wan26";
   /** 同步调用优先：wan2.6 新协议官方推荐同步，避免异步被拒后立即补打触发限流 */
   syncFirst?: boolean;
+  /**
+   * 视频调用协议：wan30 = 全能参考（input.media[] + resolution/ratio/duration/audio）；
+   * i2v = 万相图生视频 2.x（input.img_url 首帧必填，比例跟随首帧）。
+   */
+  videoApi?: "wan30" | "i2v";
   /** 免费额度（百炼控制台读数写死）：remaining 为初始剩余，运行期扣减落库；total=0 表示无免费额度 */
   quota?: { initialRemaining: number; total: number; expireAt: string | null };
 }
 
 const IMAGE_PARAMS: ModelParams = { sizes: ["1K", "2K"], ratios: ["原始", "1:1", "3:4", "4:3", "9:16", "16:9"], maxCount: 4 };
+/** 视频参数对齐万相 3.0：分辨率三档、含自适应比例、时长按秒、音频开关 */
+const VIDEO_PARAMS: ModelParams = {
+  sizes: ["720P", "480P", "1080P"],
+  ratios: ["自适应", "9:16", "4:3", "1:1", "3:4", "16:9"],
+  maxCount: 1,
+  durations: [3, 5, 10, 15],
+  supportsAudio: true,
+};
+/**
+ * 万相 2.x 图生视频（旧协议）：宽高比必须跟随首帧，接口无 ratio 参数，故只给「自适应」。
+ * 分辨率/时长档位按各模型官方可选值收窄，越档提交会被服务端校验拦下。
+ */
+const I2V_PARAMS_25: ModelParams = { sizes: ["720P", "480P", "1080P"], ratios: ["自适应"], maxCount: 1, durations: [5, 10] };
+const I2V_PARAMS_22: ModelParams = { sizes: ["1080P", "480P"], ratios: ["自适应"], maxCount: 1, durations: [5] };
+const I2V_PARAMS_FLASH: ModelParams = { sizes: ["1080P", "720P", "480P"], ratios: ["自适应"], maxCount: 1, durations: [5] };
+const I2V_PARAMS_21: ModelParams = { sizes: ["720P"], ratios: ["自适应"], maxCount: 1, durations: [5] };
 const BASIC_CAPS: ModelCapabilities = { supportsPrompt: true, requiresInputs: [] };
 
 /**
@@ -30,14 +51,70 @@ const BASIC_CAPS: ModelCapabilities = { supportsPrompt: true, requiresInputs: []
  */
 export const MODEL_REGISTRY: ModelRegistryEntry[] = [
   {
+    // modelKey 沿用 wan30-mock 以兼容已入库的历史任务；"mock" 只是早期占位标记
     modelKey: "wan30-mock",
-    name: "Wan 3.0（Mock·预留）",
+    name: "Wan 3.0 Video",
     type: "video",
-    desc: "30秒一镜到底（P3 视频链路预留）",
-    price: 15,
-    capabilities: BASIC_CAPS,
-    params: { sizes: ["720p", "1080p"], ratios: ["16:9", "9:16"], maxCount: 1 },
-    mockOnly: true,
+    desc: "全能参考视频，最长 30 秒",
+    tag: "全能参考",
+    price: 0,
+    capabilities: { supportsPrompt: true, requiresInputs: [] },
+    params: VIDEO_PARAMS,
+    providerModel: "wan3.0-video",
+    videoApi: "wan30",
+  },
+  // 以下为真实可调用的万相图生视频模型（首帧必填）；额度只展示不扣减（本项目不做计费）
+  {
+    modelKey: "wan25-i2v-preview",
+    name: "Wan2.5-I2V-Preview",
+    type: "video",
+    desc: "首帧生视频，自动配音，支持 5/10 秒",
+    tag: "真实",
+    price: 0,
+    capabilities: { supportsPrompt: true, requiresInputs: ["image"] },
+    params: I2V_PARAMS_25,
+    providerModel: "wan2.5-i2v-preview",
+    videoApi: "i2v",
+    quota: { initialRemaining: 50, total: 50, expireAt: "2027/01/27" },
+  },
+  {
+    modelKey: "wan22-i2v-plus",
+    name: "Wan2.2-I2V-Plus",
+    type: "video",
+    desc: "首帧生视频，固定 5 秒，无音轨",
+    tag: "真实",
+    price: 0,
+    capabilities: { supportsPrompt: true, requiresInputs: ["image"] },
+    params: I2V_PARAMS_22,
+    providerModel: "wan2.2-i2v-plus",
+    videoApi: "i2v",
+    quota: { initialRemaining: 50, total: 50, expireAt: "2027/01/27" },
+  },
+  {
+    modelKey: "wan22-i2v-flash",
+    name: "Wan2.2-I2V-Flash",
+    type: "video",
+    desc: "首帧生视频，更快更省",
+    tag: "真实",
+    price: 0,
+    capabilities: { supportsPrompt: true, requiresInputs: ["image"] },
+    params: I2V_PARAMS_FLASH,
+    providerModel: "wan2.2-i2v-flash",
+    videoApi: "i2v",
+    quota: { initialRemaining: 50, total: 50, expireAt: "2027/01/27" },
+  },
+  {
+    modelKey: "wanx21-i2v-plus",
+    name: "Wanx2.1-I2V-Plus",
+    type: "video",
+    desc: "首帧生视频，固定 720P / 5 秒",
+    tag: "真实",
+    price: 0,
+    capabilities: { supportsPrompt: true, requiresInputs: ["image"] },
+    params: I2V_PARAMS_21,
+    providerModel: "wanx2.1-i2v-plus",
+    videoApi: "i2v",
+    quota: { initialRemaining: 200, total: 200, expireAt: "2027/01/27" },
   },
   {
     modelKey: "qwen-image-2.1-pro",

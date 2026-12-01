@@ -5,6 +5,7 @@ import { useState } from "react";
 import clsx from "clsx";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/EmptyState";
+import { ImageLightbox } from "../components/ImageLightbox";
 import { api } from "../services/api";
 
 type Filter = "image" | "video" | "audio";
@@ -29,6 +30,8 @@ function dayLabel(ts: number): string {
 export default function AssetsPage() {
   const [filter, setFilter] = useState<Filter>("image");
   const [pendingDelete, setPendingDelete] = useState<AssetView | null>(null);
+  // 点击图片资产放大查看：点哪张看哪张
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ["assets"], queryFn: () => api.assets() });
 
@@ -53,7 +56,10 @@ export default function AssetsPage() {
         {FILTERS.map(([key, label]) => (
           <button
             key={key}
-            onClick={() => setFilter(key)}
+            onClick={() => {
+              setFilter(key);
+              setPreviewUrl(null);
+            }}
             className={clsx("rounded-lg px-3 py-1.5", filter === key ? "bg-[var(--panel-2)] text-white" : "text-zinc-400 hover:text-zinc-100")}
           >
             {label}
@@ -70,7 +76,31 @@ export default function AssetsPage() {
               <div className="grid grid-cols-4 gap-4 xl:grid-cols-6">
                 {list.map((a) => (
                   <div key={a.id} className="group relative overflow-hidden rounded-xl bg-[var(--panel)]">
-                    <img src={a.url} alt={`资产 ${a.id.slice(0, 8)}`} loading="lazy" className="aspect-square w-full object-cover" />
+                    {a.type === "video" ? (
+                      <video
+                        src={a.url}
+                        muted
+                        loop
+                        playsInline
+                        preload="metadata"
+                        aria-label={`视频资产 ${a.id.slice(0, 8)}`}
+                        onMouseEnter={(e) => void e.currentTarget.play().catch(() => undefined)}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.pause();
+                          e.currentTarget.currentTime = 0;
+                        }}
+                        className="aspect-square w-full object-cover"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewUrl(a.url)}
+                        aria-label={`放大查看资产 ${a.id.slice(0, 8)}`}
+                        className="block w-full cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
+                      >
+                        <img src={a.url} alt={`资产 ${a.id.slice(0, 8)}`} loading="lazy" className="aspect-square w-full object-cover" />
+                      </button>
+                    )}
                     <div className="absolute inset-x-2 bottom-2 translate-y-2 rounded-xl border border-[var(--line)] bg-[#1b1c1e]/95 p-1.5 opacity-0 shadow-2xl backdrop-blur transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100">
                       <a href={a.url} download className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-zinc-200 hover:bg-[var(--panel-2)]">
                         <Download size={15} /> 下载
@@ -87,6 +117,7 @@ export default function AssetsPage() {
           <p className="py-4 text-center text-xs text-zinc-600">—— 没有更多数据了 ——</p>
         </div>
       )}
+      {previewUrl ? <ImageLightbox src={previewUrl} alt="资产图片" onClose={() => setPreviewUrl(null)} /> : null}
       {pendingDelete ? (
         <ConfirmDialog
           title="删除该资产？"

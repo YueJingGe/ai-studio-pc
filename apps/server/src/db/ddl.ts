@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   prompt TEXT NOT NULL,
   params_json TEXT NOT NULL,
   ref_images_json TEXT NOT NULL,
+  ref_media_json TEXT NOT NULL DEFAULT '[]',
   outputs_json TEXT NOT NULL,
   credit INTEGER NOT NULL,
   error TEXT,

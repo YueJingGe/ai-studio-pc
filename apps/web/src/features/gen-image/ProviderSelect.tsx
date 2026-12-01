@@ -7,8 +7,8 @@ import { api } from "../../services/api";
 import { useGenDraft } from "../../stores/genDraft";
 
 const META: Record<ProviderKey, { label: string; desc: string }> = {
-  mock: { label: "Mock 演示", desc: "本地模拟出图，无需 API key" },
-  dashscope: { label: "DashScope 真实调用", desc: "百炼网关真实生成" },
+  mock: { label: "Mock 演示", desc: "本地占位生成，不调用模型" },
+  dashscope: { label: "DashScope 真实调用", desc: "百炼网关真实生成（消耗额度）" },
 };
 
 /** 执行通道下拉：选项与可用性来自 /api/providers；选中值随任务提交，服务端映射 PROVIDER_MOCK / PROVIDER_DASHSCOPE */

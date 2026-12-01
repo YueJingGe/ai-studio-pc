@@ -5,6 +5,7 @@ import { assets, models, quotas, tasks } from "../db/schema.js";
 import type { ProviderRef } from "../providers/base.js";
 import { MODEL_REGISTRY } from "../config/modelRegistry.js";
 import { providerByName, type ProviderMap } from "../providers/registry.js";
+import { quotaUnitsOf } from "./quotaUnits.js";
 import { assertTransition, isTerminal } from "./stateMachine.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -23,6 +24,7 @@ function rowToView(row: typeof tasks.$inferSelect): TaskView {
     prompt: row.prompt,
     params: JSON.parse(row.paramsJson) as TaskView["params"],
     refImages: JSON.parse(row.refImagesJson) as string[],
+    refMedia: (row.refMediaJson ? JSON.parse(row.refMediaJson) : []) as TaskView["refMedia"],
     outputs: JSON.parse(row.outputsJson) as string[],
     credit: row.credit,
     error: row.error,
@@ -36,14 +38,14 @@ export function getTaskView(db: Db, id: string): TaskView | null {
   return row ? rowToView(row) : null;
 }
 
-/** 免费额度退回：提交时已扣，任务终态失败时按 params.count 退（封顶 total） */
+/** 免费额度退回：提交时已扣，任务终态失败时按同样单位退（视频按秒、图片按张，封顶 total） */
 function refundQuota(db: Db, modelKey: string, paramsJson: string): void {
   const entry = MODEL_REGISTRY.find((m) => m.modelKey === modelKey);
   if (!entry?.quota) return;
   const q = db.select().from(quotas).where(eq(quotas.modelKey, modelKey)).all()[0];
   if (!q) return;
-  const count = (JSON.parse(paramsJson) as { count?: number }).count ?? 1;
-  db.update(quotas).set({ remaining: Math.min(entry.quota.total, q.remaining + count) }).where(eq(quotas.modelKey, modelKey)).run();
+  const units = quotaUnitsOf(entry, JSON.parse(paramsJson) as { count?: number; duration?: number });
+  db.update(quotas).set({ remaining: Math.min(entry.quota.total, q.remaining + units) }).where(eq(quotas.modelKey, modelKey)).run();
 }
 
 /** 资产类型取自模型注册表 type（缺失兜底 image）；不再靠 modelKey 前缀猜 */
@@ -51,6 +53,14 @@ export function assetTypeOf(db: Db, modelKey: string): AssetType {
   const modelRow = db.select().from(models).where(eq(models.modelKey, modelKey)).all()[0];
   const parsed = ModelType.safeParse(modelRow?.type);
   return parsed.success ? parsed.data : "image";
+}
+
+/** 非业务异常（断网/超时等）兜底为可读中文，避免任务卡直接晒 stack 类英文 */
+function friendlyRuntimeError(message: string): string {
+  if (/fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|socket hang up|network/i.test(message)) {
+    return `网络异常，无法连接生成服务：请检查网络后重试（原始信息：${message.slice(0, 120)}）`;
+  }
+  return message;
 }
 
 /**
@@ -66,7 +76,7 @@ export async function runTask(deps: RunnerDeps, taskId: string, providerName: st
     if (row && !isTerminal(row.status as TaskView["status"])) {
       assertTransition(row.status as TaskView["status"], "failed");
       db.update(tasks)
-        .set({ status: "failed", error: e instanceof Error ? e.message : String(e), updatedAt: Date.now() })
+        .set({ status: "failed", error: friendlyRuntimeError(e instanceof Error ? e.message : String(e)), updatedAt: Date.now() })
         .where(eq(tasks.id, taskId))
         .run();
       if (deps.providers.get(row.provider as ProviderKey)?.consumesQuota) refundQuota(db, row.modelKey, row.paramsJson);
@@ -100,6 +110,7 @@ async function runTaskInner(deps: RunnerDeps, taskId: string, providerName: stri
       prompt: row.prompt,
       params: JSON.parse(row.paramsJson) as TaskView["params"],
       refImages: JSON.parse(row.refImagesJson) as string[],
+      refMedia: (row.refMediaJson ? JSON.parse(row.refMediaJson) : []) as TaskView["refMedia"],
     });
     db.update(tasks)
       .set({ status: "running", providerRefJson: JSON.stringify(ref), updatedAt: Date.now() })
@@ -113,6 +124,7 @@ async function runTaskInner(deps: RunnerDeps, taskId: string, providerName: stri
 
   // ref.provider 为 submit 时写入的实例 name；缺失（极端历史数据）回退提交通道
   const pollProvider = providerByName(deps.providers, ref.provider) ?? submitProvider;
+  const pollInterval = pollProvider.pollIntervalMs ?? 250;
   for (;;) {
     // 外部取消（POST /api/tasks/:id/cancel）优先：立刻停轮询，不覆盖终态、不产出资产
     const live = db.select().from(tasks).where(eq(tasks.id, taskId)).all()[0];
@@ -120,11 +132,22 @@ async function runTaskInner(deps: RunnerDeps, taskId: string, providerName: stri
     const from = (live.status === "pending" ? "running" : live.status) as TaskView["status"];
     const result = await pollProvider.poll(ref);
     if (result.status === "pending" || result.status === "running") {
-      await sleep(250);
+      await sleep(pollInterval);
       continue;
     }
     const now = Date.now();
     if (result.status === "succeeded") {
+      // 防御：某些同步接口会以 200 返回空内容，此时不能标记成功（否则卡片显示「已成功」却无产物）
+      if (result.outputs.length === 0) {
+        assertTransition(from, "failed");
+        db.update(tasks)
+          .set({ status: "failed", error: "生成服务返回成功但没有产物，请调整参数后重试", updatedAt: now })
+          .where(eq(tasks.id, taskId))
+          .run();
+        if (deps.providers.get(row.provider as ProviderKey)?.consumesQuota) refundQuota(db, row.modelKey, row.paramsJson);
+        deps.persist();
+        return;
+      }
       assertTransition(from, "succeeded");
       db.update(tasks)
         .set({ status: "succeeded", outputsJson: JSON.stringify(result.outputs), error: null, updatedAt: now })

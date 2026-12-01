@@ -9,7 +9,7 @@ export interface TabItem {
 
 export function Tabs({ items, value, onChange }: { items: TabItem[]; value: string; onChange: (k: string) => void }) {
   return (
-    <div role="tablist" className="flex gap-6 border-b border-[var(--line)] px-6">
+    <div role="tablist" className="flex gap-5 border-b border-[var(--line)] px-6">
       {items.map((t) => (
         <button
           key={t.key}
@@ -18,7 +18,7 @@ export function Tabs({ items, value, onChange }: { items: TabItem[]; value: stri
           disabled={t.disabled}
           onClick={() => onChange(t.key)}
           className={clsx(
-            "-mb-px flex items-center gap-2 border-b-2 py-3 text-sm transition-colors",
+            "-mb-px flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 py-3 text-sm transition-colors",
             value === t.key ? "border-white text-white" : "border-transparent text-zinc-400 hover:text-zinc-100",
             t.disabled && "cursor-not-allowed opacity-50",
           )}

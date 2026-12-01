@@ -2,8 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CreateTaskInput } from "@ai-studio/contracts";
 import type { ProviderAdapter, ProviderPollResult, ProviderRef } from "./base.js";
-import { MODEL_REGISTRY, providerModelFor } from "../config/modelRegistry.js";
+import { MODEL_REGISTRY, providerModelFor, type ModelRegistryEntry } from "../config/modelRegistry.js";
 import { Cassette, type CassetteMode } from "./cassette.js";
+import { assertPublicMediaUrl, friendlyDashScopeError } from "./dashscopeErrors.js";
 
 export interface DashScopeOptions {
   /** 实例名（env PROVIDER_DASHSCOPE 的值）；缺省 "dashscope" */
@@ -21,6 +22,28 @@ interface RefPayload {
   remoteTaskId: string | null;
   /** 同步模式直接带回的输出 */
   outputs?: string[];
+  /** 视频任务：轮询命中后取 output.video_url 并落成 mp4 */
+  kind?: "video";
+  /** 错误提示里点明模型名（如未开通时提示「Wan 3.0 Video」） */
+  modelKey?: string;
+}
+
+/** 按文件头识别图片真实格式：扩展名可能与内容不符（改过后缀/导出异常），必须以内容为准 */
+export function sniffImageMime(buf: Buffer): "image/png" | "image/jpeg" | "image/webp" | "image/bmp" | null {
+  if (buf.length > 8 && buf[0] === 0x89 && buf.subarray(1, 4).toString("latin1") === "PNG") return "image/png";
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
+  if (buf.length > 12 && buf.subarray(0, 4).toString("latin1") === "RIFF" && buf.subarray(8, 12).toString("latin1") === "WEBP") {
+    return "image/webp";
+  }
+  if (buf.length > 2 && buf[0] === 0x42 && buf[1] === 0x4d) return "image/bmp";
+  return null;
+}
+
+/** PNG 的 IHDR colorType=4/6 表示带 alpha 通道；万相图生视频明确不支持透明通道 */
+export function pngHasAlpha(buf: Buffer): boolean {
+  if (buf.length < 26 || sniffImageMime(buf) !== "image/png") return false;
+  const colorType = buf[25];
+  return colorType === 4 || colorType === 6;
 }
 
 /** size(1K/2K) × ratio → qwen-image 像素（16 的倍数，边长 ≤2048） */
@@ -49,6 +72,8 @@ interface PollResponse {
   output?: {
     task_status?: string;
     choices?: { message?: { content?: { image?: string }[] } }[];
+    /** 视频任务输出（MP4/H.264，链接 24 小时失效） */
+    video_url?: string;
     message?: string;
     code?: string;
   };
@@ -63,6 +88,8 @@ interface PollResponse {
 export class DashScopeProvider implements ProviderAdapter {
   readonly name: string;
   readonly consumesQuota = true;
+  /** 真实任务多为数十秒到数分钟，250ms 空查会白打查询接口（限流 RPS 20） */
+  readonly pollIntervalMs = 1500;
   private readonly cassette: Cassette;
 
   constructor(private readonly opts: DashScopeOptions) {
@@ -122,7 +149,8 @@ export class DashScopeProvider implements ProviderAdapter {
       buf = Buffer.from(entry.response.blob, "base64");
     } else {
       const res = await fetch(url);
-      if (!res.ok) throw new Error(`下载生成图失败: ${res.status}`);
+      // 生成链接常带签名且 24h 失效，下载失败直接给“重新生成”的提示
+      if (!res.ok) throw new Error(friendlyDashScopeError("download", { status: res.status }));
       buf = Buffer.from(await res.arrayBuffer());
       if (this.cassette.mode === "record") {
         this.cassette.save({ key, request: { method: "GET", path: url, body: null }, response: { status: res.status, blob: buf.toString("base64") } });
@@ -135,22 +163,95 @@ export class DashScopeProvider implements ProviderAdapter {
   }
 
   /** 本地 /static/ 参考图转 base64 data URI（百炼无法回访 localhost） */
-  private toDataUri(url: string): string {
+  private toDataUri(url: string, opts: { opaquePngOnly?: boolean } = {}): string {
     if (url.startsWith("data:")) return url;
     if (!url.startsWith("/static/")) return url; // 公网 URL 直传
     const ext = path.extname(url).toLowerCase();
-    const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : null;
-    if (!mime) throw new Error(`参考图仅支持 png/jpg/webp（收到 ${ext || "未知"} 格式）`);
     const file = path.join(this.opts.storageDir, url.replace("/static/", ""));
-    return `data:${mime};base64,${fs.readFileSync(file).toString("base64")}`;
+    let buf: Buffer;
+    try {
+      buf = fs.readFileSync(file);
+    } catch {
+      // 素材可能已被删除或指向不存在的文件：给可操作的提示，而不是裸 ENOENT
+      throw new Error("参考素材文件不存在或已损坏：请删除后重新上传");
+    }
+    // 以文件头为准：扩展名与实际内容不符（改后缀、导出异常）会让官方返回 cannot identify image file
+    const mime = sniffImageMime(buf);
+    if (!mime) throw new Error(`参考图无法识别为 png/jpg/webp/bmp（文件 ${ext || "无扩展名"}）：请重新导出后再上传`);
+    if (opts.opaquePngOnly && pngHasAlpha(buf)) {
+      throw new Error("首帧带透明背景：万相图生视频不支持 PNG 透明通道，请在素材区重新上传（会自动铺白底）或改用白底图片");
+    }
+    return `data:${mime};base64,${buf.toString("base64")}`;
+  }
+
+  /**
+   * 视频请求体：
+   * - wan30：全能参考协议，media[] 直传；首/尾帧与参考图走 base64（本地文件可直传），
+   *   但参考视频/音频官方只收公网 URL 或 oss:// 临时地址，不支持 base64。
+   * - i2v：万相 2.x 图生视频，首帧走 input.img_url，宽高比跟随首帧所以不传 ratio。
+   */
+  private videoBody(input: CreateTaskInput & { taskId: string }, entry: ModelRegistryEntry): unknown {
+    if (entry.videoApi === "wan30") {
+      const media = (input.refMedia ?? []).map((m) => {
+        if (m.kind === "reference_video" || m.kind === "reference_audio") {
+          assertPublicMediaUrl(m.kind, m.url);
+          return { type: m.kind, url: m.url };
+        }
+        return { type: m.kind, url: this.toDataUri(m.url) };
+      });
+      return {
+        model: providerModelFor(input.modelKey),
+        input: { prompt: input.prompt, ...(media.length > 0 ? { media } : {}) },
+        parameters: {
+          resolution: input.params.size,
+          ratio: input.params.ratio === "自适应" ? "adaptive" : input.params.ratio,
+          duration: input.params.duration ?? 5,
+          audio: input.params.audio ?? true,
+          prompt_extend: false,
+          watermark: false,
+        },
+      };
+    }
+    const firstFrame = (input.refMedia ?? []).find((m) => m.kind === "first_frame");
+    if (!firstFrame) throw new Error(`${entry.name} 需要首帧图片`);
+    return {
+      model: providerModelFor(input.modelKey),
+      input: { prompt: input.prompt, img_url: this.toDataUri(firstFrame.url, { opaquePngOnly: true }) },
+      parameters: {
+        resolution: input.params.size,
+        duration: input.params.duration ?? entry.params.durations?.[0] ?? 5,
+        prompt_extend: false,
+        watermark: false,
+      },
+    };
+  }
+
+  private async submitVideo(input: CreateTaskInput & { taskId: string }, entry: ModelRegistryEntry): Promise<ProviderRef> {
+    if (!entry.videoApi) throw new Error(`${entry.name} 暂无视频调用协议`);
+    const body = this.videoBody(input, entry);
+    const { status, json } = await this.apiJsonWithRetry<SubmitResponse>(
+      "POST",
+      "/api/v1/services/aigc/video-generation/video-synthesis",
+      body,
+      true,
+    );
+    const remoteTaskId = json.output?.task_id;
+    if (status !== 200 || !remoteTaskId) {
+      throw new Error(
+        friendlyDashScopeError("submit", { status, code: json.code, message: json.message, modelName: entry.name }),
+      );
+    }
+    const payload: RefPayload = { taskId: input.taskId, remoteTaskId, kind: "video", modelKey: input.modelKey };
+    return { provider: this.name, ref: JSON.stringify(payload) };
   }
 
   async submit(input: CreateTaskInput & { taskId: string }): Promise<ProviderRef> {
+    const entry = MODEL_REGISTRY.find((m) => m.modelKey === input.modelKey);
+    if (entry?.type === "video") return this.submitVideo(input, entry);
     const content: { text?: string; image?: string }[] = [];
     for (const u of input.refImages ?? []) content.push({ image: this.toDataUri(u) });
     if (input.prompt) content.push({ text: input.prompt });
     if (content.length === 0) throw new Error("提示词与参考图至少提供一项");
-    const entry = MODEL_REGISTRY.find((m) => m.modelKey === input.modelKey);
     const body = {
       model: providerModelFor(input.modelKey),
       input: { messages: [{ role: "user", content }] },
@@ -169,14 +270,21 @@ export class DashScopeProvider implements ProviderAdapter {
       const { status, json } = await this.apiJsonWithRetry<PollResponse>("POST", path, body, false);
       const images = this.extractImages(json);
       if (status !== 200 || images.length === 0) {
-        failures.push(`sync: ${json.code ?? status} ${json.output?.message ?? json.message ?? ""}`.trim());
+        failures.push(
+          friendlyDashScopeError("submit", {
+            status,
+            code: json.code,
+            message: json.output?.message ?? json.message,
+            modelName: entry?.name,
+          }),
+        );
         return null;
       }
       const outputs: string[] = [];
       for (let i = 0; i < images.length; i += 1) {
         outputs.push(await this.download(images[i] as string, `${input.taskId}-${i}.png`));
       }
-      return { taskId: input.taskId, remoteTaskId: null, outputs };
+      return { taskId: input.taskId, remoteTaskId: null, outputs, modelKey: input.modelKey };
     };
 
     // wan2.6 新协议官方推荐同步；同步失败再回退异步
@@ -185,9 +293,11 @@ export class DashScopeProvider implements ProviderAdapter {
       if (synced) return toRef(synced);
       const { status, json } = await this.apiJsonWithRetry<SubmitResponse>("POST", path, body, true);
       const remoteTaskId = json.output?.task_id;
-      if (status === 200 && remoteTaskId) return toRef({ taskId: input.taskId, remoteTaskId });
-      failures.push(`async: ${json.code ?? status} ${json.message ?? ""}`.trim());
-      throw new Error(`dashscope 调用失败: ${failures.join(" | ")}`);
+      if (status === 200 && remoteTaskId) return toRef({ taskId: input.taskId, remoteTaskId, modelKey: input.modelKey });
+      failures.push(
+        friendlyDashScopeError("submit", { status, code: json.code, message: json.message, modelName: entry.name }),
+      );
+      throw new Error(failures.join("；"));
     }
 
     // 其余模型异步优先；账号/模型不支持异步时回退同步（qwen-image-3.0 双通道）
@@ -196,15 +306,17 @@ export class DashScopeProvider implements ProviderAdapter {
     const msg = `${json.code ?? ""} ${json.message ?? ""}`;
     const asyncDenied = status !== 200 && /asynchronous/i.test(msg);
     if (!asyncDenied && (status !== 200 || !remoteTaskId)) {
-      throw new Error(`dashscope submit 失败: ${msg}`.trim());
+      throw new Error(
+        friendlyDashScopeError("submit", { status, code: json.code, message: json.message, modelName: entry?.name }),
+      );
     }
     if (asyncDenied) {
-      failures.push(`async: ${msg}`.trim());
+      failures.push(friendlyDashScopeError("submit", { status, code: json.code, message: json.message, modelName: entry?.name }));
       const synced = await trySync();
-      if (!synced) throw new Error(`dashscope 调用失败: ${failures.join(" | ")}`);
+      if (!synced) throw new Error(failures.join("；"));
       return toRef(synced);
     }
-    return toRef({ taskId: input.taskId, remoteTaskId: remoteTaskId as string });
+    return toRef({ taskId: input.taskId, remoteTaskId: remoteTaskId as string, modelKey: input.modelKey });
   }
 
   async poll(ref: ProviderRef): Promise<ProviderPollResult> {
@@ -218,6 +330,12 @@ export class DashScopeProvider implements ProviderAdapter {
     if (st === "PENDING") return { status: "pending" };
     if (st === "RUNNING") return { status: "running" };
     if (st === "SUCCEEDED") {
+      // 视频任务：产物是 output.video_url（24h 有效），必须立即下载落盘成 mp4
+      if (payload.kind === "video") {
+        const videoUrl = out?.video_url;
+        if (!videoUrl) return { status: "failed", error: "任务已成功但未返回 video_url" };
+        return { status: "succeeded", outputs: [await this.download(videoUrl, `${taskId}-0.mp4`)] };
+      }
       const images = (out?.choices ?? [])
         .map((c) => c.message?.content?.[0]?.image)
         .filter((x): x is string => Boolean(x));
@@ -228,7 +346,17 @@ export class DashScopeProvider implements ProviderAdapter {
       return { status: "succeeded", outputs };
     }
     if (st === "FAILED" || st === "CANCELED" || st === "UNKNOWN") {
-      return { status: "failed", error: out?.message ?? json.code ?? String(st) };
+      const modelName = payload.modelKey
+        ? MODEL_REGISTRY.find((m) => m.modelKey === payload.modelKey)?.name
+        : undefined;
+      return {
+        status: "failed",
+        error: friendlyDashScopeError("poll", {
+          code: out?.code ?? json.code,
+          message: out?.message ?? json.message,
+          modelName,
+        }),
+      };
     }
     return { status: "running" };
   }

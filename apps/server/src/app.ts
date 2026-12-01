@@ -53,7 +53,8 @@ export async function buildApp(deps: AppDeps) {
   });
 
   await app.register(cors, { origin: true });
-  await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024 } });
+  // 参考视频/音频体积远大于图片：直接放宽到 100MB（万相参考视频限 15s、单边 4096）
+  await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
 
   fs.mkdirSync(path.join(deps.env.STORAGE_DIR, "uploads"), { recursive: true });
   await app.register(staticPlugin, { prefix: "/static/", root: path.resolve(deps.env.STORAGE_DIR) });

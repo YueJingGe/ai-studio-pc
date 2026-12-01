@@ -20,6 +20,8 @@ export const tasks = sqliteTable("tasks", {
   prompt: text("prompt").notNull(),
   paramsJson: text("params_json").notNull(),
   refImagesJson: text("ref_images_json").notNull(),
+  /** 视频参考素材 [{kind,url}]；历史行缺列时由增量迁移补 [] */
+  refMediaJson: text("ref_media_json").notNull().default("[]"),
   outputsJson: text("outputs_json").notNull(),
   credit: integer("credit").notNull(),
   error: text("error"),

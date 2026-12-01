@@ -30,6 +30,12 @@ export async function createDb(file: string): Promise<StudioDb> {
   } catch {
     /* column exists */
   }
+  // 视频参考素材（首帧/参考图/参考视频…）；旧库补列后历史任务取空数组
+  try {
+    sqlite.exec("ALTER TABLE tasks ADD COLUMN ref_media_json TEXT NOT NULL DEFAULT '[]'");
+  } catch {
+    /* column exists */
+  }
   const db = createDrizzle(sqlite);
   const persist = () => {
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });

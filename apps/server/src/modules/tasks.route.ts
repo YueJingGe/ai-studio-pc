@@ -8,10 +8,12 @@ import type { Db } from "../db/client.js";
 import { assets, models, quotas, tasks } from "../db/schema.js";
 import type { InProcessQueue } from "../engine/queue.js";
 import { getTaskView, runTask } from "../engine/runner.js";
+import { quotaUnitsOf } from "../engine/quotaUnits.js";
 import { assertTransition, isTerminal } from "../engine/stateMachine.js";
 import type { ProviderRef } from "../providers/base.js";
 import { MODEL_REGISTRY } from "../config/modelRegistry.js";
 import { providerByName, type ProviderMap } from "../providers/registry.js";
+import { validateTaskInput } from "./taskValidation.js";
 
 export interface TasksDeps {
   db: Db;
@@ -45,10 +47,10 @@ export function tasksRoute(app: FastifyInstance, deps: TasksDeps): void {
       });
     }
     const input = { ...parsed.data, prompt: parsed.data.prompt ?? "" };
-    if (!input.prompt.trim() && (input.refImages?.length ?? 0) === 0) {
+    if (!input.prompt.trim() && (input.refImages?.length ?? 0) === 0 && (input.refMedia?.length ?? 0) === 0) {
       return reply.status(400).send({
         code: "EMPTY_INPUT",
-        message: "提示词与参考图至少提供一项",
+        message: "提示词与参考内容至少提供一项",
         requestId: request.id,
       });
     }
@@ -73,13 +75,21 @@ export function tasksRoute(app: FastifyInstance, deps: TasksDeps): void {
         requestId: request.id,
       });
     }
-    // 免费额度自记账：真实通道提交即按张数扣减（失败/未提交取消时退回）
-    if (provider.consumesQuota) {
+    // 参数档位与素材位校验：绕过界面直接打接口（真实通道会真扣费）时兜底；
+    // 真实通道额外要求参考视频/音频为公网 URL（官方不支持 base64）
+    const issue = validateTaskInput(model, input, { requirePublicMediaUrls: providerKey === "dashscope" });
+    if (issue) {
+      return reply.status(400).send({ code: issue.code, message: issue.message, requestId: request.id });
+    }
+    // 免费额度自记账：真实通道提交即扣（失败/未提交取消时退回）；视频按秒、图片按张
+    const quotaEntry = MODEL_REGISTRY.find((m) => m.modelKey === input.modelKey);
+    if (provider.consumesQuota && quotaEntry?.quota) {
       const q = deps.db.select().from(quotas).where(eq(quotas.modelKey, input.modelKey)).all()[0];
       if (q) {
+        const units = quotaUnitsOf(quotaEntry, input.params);
         deps.db
           .update(quotas)
-          .set({ remaining: Math.max(0, q.remaining - input.params.count) })
+          .set({ remaining: Math.max(0, q.remaining - units) })
           .where(eq(quotas.modelKey, input.modelKey))
           .run();
       }
@@ -97,6 +107,7 @@ export function tasksRoute(app: FastifyInstance, deps: TasksDeps): void {
         prompt: input.prompt,
         paramsJson: JSON.stringify(input.params),
         refImagesJson: JSON.stringify(input.refImages ?? []),
+        refMediaJson: JSON.stringify(input.refMedia ?? []),
         outputsJson: "[]",
         credit,
         error: null,
@@ -147,13 +158,13 @@ export function tasksRoute(app: FastifyInstance, deps: TasksDeps): void {
     if (!row.providerRefJson) {
       const p = deps.providers.get(row.provider as ProviderKey);
       if (p?.consumesQuota) {
-        const count = (JSON.parse(row.paramsJson) as { count?: number }).count ?? 1;
         const entry = MODEL_REGISTRY.find((m) => m.modelKey === row.modelKey);
         const q = deps.db.select().from(quotas).where(eq(quotas.modelKey, row.modelKey)).all()[0];
         if (entry?.quota && q) {
+          const units = quotaUnitsOf(entry, JSON.parse(row.paramsJson) as { count?: number; duration?: number });
           deps.db
             .update(quotas)
-            .set({ remaining: Math.min(entry.quota.total, q.remaining + count) })
+            .set({ remaining: Math.min(entry.quota.total, q.remaining + units) })
             .where(eq(quotas.modelKey, row.modelKey))
             .run();
         }

@@ -16,6 +16,10 @@ export const ModelParams = z.object({
   sizes: z.array(z.string()),
   ratios: z.array(z.string()),
   maxCount: z.number().int().min(1).max(4),
+  /** 视频时长档位（秒）；-1 表示智能时长；图片模型缺省 */
+  durations: z.array(z.number().int()).optional(),
+  /** 视频模型是否提供音频开关 */
+  supportsAudio: z.boolean().optional(),
 });
 export type ModelParams = z.infer<typeof ModelParams>;
 
