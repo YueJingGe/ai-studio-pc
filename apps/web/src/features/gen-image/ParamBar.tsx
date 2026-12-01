@@ -10,19 +10,36 @@ export function ParamBar({ model }: { model?: ModelInfo }) {
   const maxCount = model?.params.maxCount ?? 4;
 
   const btn = (label: string) => (
-    <span className="rounded px-1.5 py-1 text-zinc-300 transition-colors hover:bg-[var(--panel-2)] hover:text-white">{label}</span>
+    <span className="rounded px-1.5 py-1 text-zinc-300 transition-colors hover:bg-[var(--panel-2)] hover:text-white">
+      {label}
+    </span>
   );
 
   return (
     <div className="flex items-center gap-0.5 text-xs">
       <SlidersHorizontal size={14} className="mr-1 text-zinc-500" />
-      <Menu trigger={() => btn(size)} items={sizes.map((s) => ({ key: s, label: s }))} value={size} onSelect={(k) => set({ size: k })} width={96} />
+      <Menu
+        trigger={() => btn(size)}
+        items={sizes.map((s) => ({ key: s, label: s }))}
+        value={size}
+        onSelect={(k) => set({ size: k })}
+        width={96}
+      />
       <span className="text-zinc-600">·</span>
-      <Menu trigger={() => btn(ratio)} items={ratios.map((r) => ({ key: r, label: r }))} value={ratio} onSelect={(k) => set({ ratio: k })} width={96} />
+      <Menu
+        trigger={() => btn(ratio)}
+        items={ratios.map((r) => ({ key: r, label: r }))}
+        value={ratio}
+        onSelect={(k) => set({ ratio: k })}
+        width={96}
+      />
       <span className="text-zinc-600">·</span>
       <Menu
         trigger={() => btn(String(count))}
-        items={Array.from({ length: maxCount }, (_, i) => ({ key: String(i + 1), label: String(i + 1) }))}
+        items={Array.from({ length: maxCount }, (_, i) => ({
+          key: String(i + 1),
+          label: String(i + 1),
+        }))}
         value={String(count)}
         onSelect={(k) => set({ count: Number(k) })}
         width={72}

@@ -30,10 +30,17 @@ function classify(stage: DashScopeStage, info: DashScopeErrorInfo): string | nul
     return "API Key 无效或未授权：请检查服务端 .env 里的 DASHSCOPE_API_KEY，并确认与控制台所在地域一致";
   }
   // 欠费/账户异常会以 AccessDenied 形式返回，必须先于「未开通」判断
-  if (/Arrearage|InsufficientBalance|FreeQuota|QuotaExhausted|Overdue|InvalidAccount|good standing|arrear/i.test(all)) {
+  if (
+    /Arrearage|InsufficientBalance|FreeQuota|QuotaExhausted|Overdue|InvalidAccount|good standing|arrear/i.test(
+      all,
+    )
+  ) {
     return "账户欠费或免费额度已用完：请充值，或在百炼控制台确认该模型的剩余额度";
   }
-  if (/AccessDenied|ModelNotActivated|ModelNotOpen|Forbidden|not activated|not open/i.test(all) || status === 403) {
+  if (
+    /AccessDenied|ModelNotActivated|ModelNotOpen|Forbidden|not activated|not open/i.test(all) ||
+    status === 403
+  ) {
     return `当前账号无权调用${model}：请到百炼控制台「模型广场 / 免费额度」开通该模型，并确认额度未过期`;
   }
   if (/DataInspection|SensitiveContent|content.*risk|prohibited/i.test(all)) {
@@ -53,10 +60,17 @@ function classify(stage: DashScopeStage, info: DashScopeErrorInfo): string | nul
   if (/download image (failed|error)|failed to download image/i.test(all)) {
     return "首帧/参考图地址下载失败：该链接拒绝了百炼服务器的访问（常见于图床防盗链或仅允许浏览器访问）。请把图片下载到本地后在素材区上传，或换一个可被第三方直接下载的直链";
   }
-  if (/InvalidURL|InvalidUrl|CannotDownload|download.*fail|fetch.*url|url.*(invalid|unreachable|illegal)/i.test(all)) {
+  if (
+    /InvalidURL|InvalidUrl|CannotDownload|download.*fail|fetch.*url|url.*(invalid|unreachable|illegal)/i.test(
+      all,
+    )
+  ) {
     return "素材地址无效或无法访问：请确认是无防盗链、可公网访问的直链 URL（不要填网页地址，视频/音频不支持 base64）";
   }
-  if (/InvalidParameter|InvalidValue|BadRequest|UnsupportedParameter/i.test(all) || status === 400) {
+  if (
+    /InvalidParameter|InvalidValue|BadRequest|UnsupportedParameter/i.test(all) ||
+    status === 400
+  ) {
     return "模型不接受当前参数：请调整分辨率 / 时长 / 素材组合后再试";
   }
   if (/InternalError\.Algo/i.test(all)) {
@@ -88,7 +102,10 @@ export function isPublicMediaUrl(url: string): boolean {
 }
 
 /** 校验不通过时抛出可直接展示的中文错误 */
-export function assertPublicMediaUrl(kind: "reference_video" | "reference_audio", url: string): void {
+export function assertPublicMediaUrl(
+  kind: "reference_video" | "reference_audio",
+  url: string,
+): void {
   if (isPublicMediaUrl(url)) return;
   const label = kind === "reference_video" ? "参考视频" : "参考音频";
   throw new Error(`${label}需公网 URL：官方不支持 base64/本地文件，请在素材区用「输入 URL」添加`);

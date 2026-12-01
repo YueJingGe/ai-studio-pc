@@ -43,7 +43,10 @@ export function RefImageUpload() {
       ) : (
         <div className="flex flex-wrap gap-2">
           {refImages.map((url, i) => (
-            <div key={url} className="relative h-20 w-20 overflow-hidden rounded-lg border border-[var(--line)]">
+            <div
+              key={url}
+              className="relative h-20 w-20 overflow-hidden rounded-lg border border-[var(--line)]"
+            >
               <img src={url} alt={`参考图${i + 1}`} className="h-full w-full object-cover" />
               <button
                 aria-label={`移除参考图${i + 1}`}
@@ -65,8 +68,18 @@ export function RefImageUpload() {
           ) : null}
         </div>
       )}
-      <input id="ref-upload-input" ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" multiple className="sr-only" onChange={(e) => void onFiles(e.target.files)} />
-      {uploading && refImages.length > 0 ? <p className="mt-1 px-1 text-xs text-zinc-500">上传中…</p> : null}
+      <input
+        id="ref-upload-input"
+        ref={inputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+        multiple
+        className="sr-only"
+        onChange={(e) => void onFiles(e.target.files)}
+      />
+      {uploading && refImages.length > 0 ? (
+        <p className="mt-1 px-1 text-xs text-zinc-500">上传中…</p>
+      ) : null}
       {error ? <p className="mt-1 px-1 text-xs text-red-400">{error}</p> : null}
     </div>
   );

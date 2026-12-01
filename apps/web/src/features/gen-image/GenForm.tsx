@@ -11,7 +11,8 @@ import { RefImageUpload } from "./RefImageUpload";
 import { RefMediaUpload } from "./RefMediaUpload";
 
 const IMAGE_PLACEHOLDER = "输入你的要求，AI生成图片";
-const VIDEO_PLACEHOLDER = "输入文字或上传参考内容，可使用 @ 引用参考内容。例如：让@图片1的人物 在 @图片2的场景中跳舞";
+const VIDEO_PLACEHOLDER =
+  "输入文字或上传参考内容，可使用 @ 引用参考内容。例如：让@图片1的人物 在 @图片2的场景中跳舞";
 
 const MEDIA_MODES = [
   { key: "multi", label: "多参考生成" },
@@ -20,7 +21,10 @@ const MEDIA_MODES = [
 
 export function GenForm({ onCreated }: { onCreated: (taskId: string) => void }) {
   const draft = useGenDraft();
-  const { data } = useQuery({ queryKey: ["models", draft.provider], queryFn: () => api.models(draft.provider) });
+  const { data } = useQuery({
+    queryKey: ["models", draft.provider],
+    queryFn: () => api.models(draft.provider),
+  });
   const queryClient = useQueryClient();
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -28,13 +32,18 @@ export function GenForm({ onCreated }: { onCreated: (taskId: string) => void }) 
   const [mediaMenu, setMediaMenu] = useState(false);
 
   const isVideo = draft.mode === "video";
-  const model = (data?.models ?? []).find((m) => m.modelKey === draft.modelKey && m.type === draft.mode);
+  const model = (data?.models ?? []).find(
+    (m) => m.modelKey === draft.modelKey && m.type === draft.mode,
+  );
   /** 模型能力要求必传首帧（万相图生视频 2.x）：只允许首帧模式，且必须传图 */
   const requiresFirstFrame = model?.capabilities.requiresInputs.includes("image") ?? false;
   const hasFirstFrame = draft.refMedia.some((m) => m.kind === "first_frame");
   const hasRef = isVideo ? draft.refMedia.length > 0 : draft.refImages.length > 0;
   const canSubmit =
-    !!model && (draft.prompt.trim().length > 0 || hasRef) && (!requiresFirstFrame || hasFirstFrame) && !submitting;
+    !!model &&
+    (draft.prompt.trim().length > 0 || hasRef) &&
+    (!requiresFirstFrame || hasFirstFrame) &&
+    !submitting;
 
   /** 点击素材缩略图：在提示词光标处插入 @图片1 这类引用 token */
   function insertRef(label: string) {
@@ -65,7 +74,13 @@ export function GenForm({ onCreated }: { onCreated: (taskId: string) => void }) 
         provider: draft.provider,
         prompt: draft.prompt.trim() || undefined,
         params: isVideo
-          ? { size: draft.size, ratio: draft.ratio, count: 1, duration: draft.duration, audio: draft.audio }
+          ? {
+              size: draft.size,
+              ratio: draft.ratio,
+              count: 1,
+              duration: draft.duration,
+              audio: draft.audio,
+            }
           : { size: draft.size, ratio: draft.ratio, count: draft.count },
         refMedia: isVideo && draft.refMedia.length > 0 ? draft.refMedia : undefined,
         refImages: !isVideo && draft.refImages.length > 0 ? draft.refImages : undefined,
@@ -105,16 +120,28 @@ export function GenForm({ onCreated }: { onCreated: (taskId: string) => void }) 
               onClick={() => setMediaMenu((v) => !v)}
               className={clsx(
                 "flex items-center gap-1 rounded-lg px-3 py-2 text-xs transition-colors",
-                mediaMenu ? "bg-sky-500/15 text-sky-200" : "bg-sky-500/10 text-sky-300 hover:bg-sky-500/15",
+                mediaMenu
+                  ? "bg-sky-500/15 text-sky-200"
+                  : "bg-sky-500/10 text-sky-300 hover:bg-sky-500/15",
               )}
             >
               {MEDIA_MODES.find((m) => m.key === draft.mediaMode)?.label ?? "多参考生成"}
-              <ChevronDown size={13} className={clsx("text-current transition-transform", mediaMenu && "rotate-180")} />
+              <ChevronDown
+                size={13}
+                className={clsx("text-current transition-transform", mediaMenu && "rotate-180")}
+              />
             </button>
             {mediaMenu ? (
               <>
-                <div className="fixed inset-0 z-10" onClick={() => setMediaMenu(false)} aria-hidden="true" />
-                <div role="menu" className="absolute bottom-full z-20 mb-2 w-44 rounded-2xl border border-[var(--line)] bg-[var(--panel-2)] p-1.5 shadow-2xl">
+                <div
+                  className="fixed inset-0 z-10"
+                  onClick={() => setMediaMenu(false)}
+                  aria-hidden="true"
+                />
+                <div
+                  role="menu"
+                  className="absolute bottom-full z-20 mb-2 w-44 rounded-2xl border border-[var(--line)] bg-[var(--panel-2)] p-1.5 shadow-2xl"
+                >
                   {MEDIA_MODES.map((m) => {
                     const active = draft.mediaMode === m.key;
                     const disabled = requiresFirstFrame && m.key === "multi";
@@ -131,8 +158,11 @@ export function GenForm({ onCreated }: { onCreated: (taskId: string) => void }) 
                         }}
                         className={clsx(
                           "flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-sm transition-colors",
-                          active ? "bg-[var(--panel)] text-white" : "text-zinc-300 hover:bg-[var(--panel)] hover:text-white",
-                          disabled && "cursor-not-allowed opacity-40 hover:bg-transparent hover:text-zinc-300",
+                          active
+                            ? "bg-[var(--panel)] text-white"
+                            : "text-zinc-300 hover:bg-[var(--panel)] hover:text-white",
+                          disabled &&
+                            "cursor-not-allowed opacity-40 hover:bg-transparent hover:text-zinc-300",
                         )}
                       >
                         {m.label}
@@ -141,7 +171,9 @@ export function GenForm({ onCreated }: { onCreated: (taskId: string) => void }) 
                     );
                   })}
                   {requiresFirstFrame ? (
-                    <p className="px-2 pb-1 pt-2 text-[11px] leading-relaxed text-zinc-500">当前模型需首帧图片，仅支持首帧生成</p>
+                    <p className="px-2 pb-1 pt-2 text-[11px] leading-relaxed text-zinc-500">
+                      当前模型需首帧图片，仅支持首帧生成
+                    </p>
                   ) : null}
                 </div>
               </>

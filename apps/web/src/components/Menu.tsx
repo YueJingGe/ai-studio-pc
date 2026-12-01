@@ -23,7 +23,12 @@ export function Menu({
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
-      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
         {trigger(open)}
       </button>
       {open ? (
@@ -45,7 +50,9 @@ export function Menu({
                 }}
                 className={clsx(
                   "block w-full px-3 py-2 text-left text-sm",
-                  value === it.key ? "bg-[var(--panel)] text-white" : "text-zinc-300 hover:bg-[var(--panel)] hover:text-white",
+                  value === it.key
+                    ? "bg-[var(--panel)] text-white"
+                    : "text-zinc-300 hover:bg-[var(--panel)] hover:text-white",
                   it.disabled && "cursor-not-allowed opacity-50",
                 )}
               >

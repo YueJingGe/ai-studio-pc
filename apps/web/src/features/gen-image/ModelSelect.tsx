@@ -7,13 +7,30 @@ import { api } from "../../services/api";
 import { useGenDraft } from "../../stores/genDraft";
 
 /** 免费额度徽标：口径对齐百炼控制台“剩 X / 共 Y + 到期时间”；视频模型额度单位为秒 */
-function QuotaBadge({ quota, unit, className }: { quota?: ModelQuota; unit?: string; className?: string }) {
+function QuotaBadge({
+  quota,
+  unit,
+  className,
+}: {
+  quota?: ModelQuota;
+  unit?: string;
+  className?: string;
+}) {
   if (!quota) return null;
-  if (quota.total <= 0) return <span className={clsx("shrink-0 text-[10px] text-zinc-600", className)}>无免费额度</span>;
+  if (quota.total <= 0)
+    return (
+      <span className={clsx("shrink-0 text-[10px] text-zinc-600", className)}>无免费额度</span>
+    );
   const exhausted = quota.remaining <= 0;
   const suffix = unit ? ` ${unit}` : "";
   return (
-    <span className={clsx("shrink-0 text-[10px] tabular-nums", exhausted ? "text-red-400" : "text-zinc-500", className)}>
+    <span
+      className={clsx(
+        "shrink-0 text-[10px] tabular-nums",
+        exhausted ? "text-red-400" : "text-zinc-500",
+        className,
+      )}
+    >
       {`剩 ${quota.remaining} / 共 ${quota.total}${suffix}`}
       {quota.expireAt ? ` · ${quota.expireAt} 到期` : ""}
     </span>
@@ -29,18 +46,26 @@ const TILE_GRADIENTS = [
 
 export function ModelSelect() {
   const { provider, mode, modelKey, refMedia, set } = useGenDraft();
-  const { data } = useQuery({ queryKey: ["models", provider], queryFn: () => api.models(provider) });
+  const { data } = useQuery({
+    queryKey: ["models", provider],
+    queryFn: () => api.models(provider),
+  });
   // 模型列表按当前 Tab 类型过滤：图片 Tab 只列 image，视频 Tab 只列 video
   const models = (data?.models ?? []).filter((m) => m.type === mode);
   const [open, setOpen] = useState(false);
 
   /** 切换模型时的参数复位：分辨率/比例取模型首项，时长优先 5s；需首帧的模型强制首帧模式 */
   const pick = (m: ModelInfo) => {
-    const nextMode = m.capabilities.requiresInputs.includes("image") ? ("first-frame" as const) : ("multi" as const);
+    const nextMode = m.capabilities.requiresInputs.includes("image")
+      ? ("first-frame" as const)
+      : ("multi" as const);
     // 素材尽量保留（提示词本就保留），避免换个模型就要重传：
     // - 目标为多参考模型：原样保留（wan3.0 同时接受首帧/尾帧/参考图）
     // - 目标为首帧模型：只留首帧 1 张，其余类型它不接受，留着还会占住添加入口
-    const nextMedia = nextMode === "first-frame" ? refMedia.filter((x) => x.kind === "first_frame").slice(0, 1) : refMedia;
+    const nextMedia =
+      nextMode === "first-frame"
+        ? refMedia.filter((x) => x.kind === "first_frame").slice(0, 1)
+        : refMedia;
     return {
       modelKey: m.modelKey,
       size: m.params.sizes[0] ?? (mode === "video" ? "720P" : "1K"),
@@ -90,21 +115,34 @@ export function ModelSelect() {
             <span className="truncate" title={current?.name}>
               {current?.name ?? "加载中…"}
             </span>
-            {current?.tag ? <em className="not-italic shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">{current.tag}</em> : null}
+            {current?.tag ? (
+              <em className="not-italic shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">
+                {current.tag}
+              </em>
+            ) : null}
           </span>
           <span className="mt-0.5 flex items-center gap-2 text-xs text-zinc-500">
             <span className="truncate" title={current?.desc}>
               {current?.desc ?? ""}
             </span>
-            <QuotaBadge quota={current?.quota} unit={current?.type === "video" ? "秒" : undefined} />
+            <QuotaBadge
+              quota={current?.quota}
+              unit={current?.type === "video" ? "秒" : undefined}
+            />
           </span>
         </span>
-        <ChevronDown size={16} className={clsx("shrink-0 text-zinc-500 transition-transform", open && "rotate-180")} />
+        <ChevronDown
+          size={16}
+          className={clsx("shrink-0 text-zinc-500 transition-transform", open && "rotate-180")}
+        />
       </button>
       {open ? (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden="true" />
-          <ul role="listbox" className="absolute z-20 mt-2 max-h-96 w-full overflow-auto rounded-xl border border-[var(--line)] bg-[var(--panel-2)] p-1.5 shadow-2xl">
+          <ul
+            role="listbox"
+            className="absolute z-20 mt-2 max-h-96 w-full overflow-auto rounded-xl border border-[var(--line)] bg-[var(--panel-2)] p-1.5 shadow-2xl"
+          >
             {models.map((m, i) => (
               <li key={m.modelKey}>
                 <button
@@ -116,10 +154,17 @@ export function ModelSelect() {
                   }}
                   className={clsx(
                     "flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left",
-                    m.modelKey === current?.modelKey ? "bg-[var(--panel)]" : "hover:bg-[var(--panel)]",
+                    m.modelKey === current?.modelKey
+                      ? "bg-[var(--panel)]"
+                      : "hover:bg-[var(--panel)]",
                   )}
                 >
-                  <span className={clsx("grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br text-xs font-bold", TILE_GRADIENTS[i % TILE_GRADIENTS.length])}>
+                  <span
+                    className={clsx(
+                      "grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br text-xs font-bold",
+                      TILE_GRADIENTS[i % TILE_GRADIENTS.length],
+                    )}
+                  >
                     {m.name.slice(0, 1)}
                   </span>
                   <span className="min-w-0 flex-1">
@@ -127,14 +172,27 @@ export function ModelSelect() {
                       <span className="truncate" title={m.name}>
                         {m.name}
                       </span>
-                      {m.tag ? <em className="not-italic shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">{m.tag}</em> : null}
+                      {m.tag ? (
+                        <em className="not-italic shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">
+                          {m.tag}
+                        </em>
+                      ) : null}
                     </span>
-                    <span className="mt-0.5 block truncate text-left text-xs text-zinc-500" title={m.desc}>
+                    <span
+                      className="mt-0.5 block truncate text-left text-xs text-zinc-500"
+                      title={m.desc}
+                    >
                       {m.desc}
                     </span>
-                    <QuotaBadge quota={m.quota} unit={m.type === "video" ? "秒" : undefined} className="mt-0.5 block" />
+                    <QuotaBadge
+                      quota={m.quota}
+                      unit={m.type === "video" ? "秒" : undefined}
+                      className="mt-0.5 block"
+                    />
                   </span>
-                  {m.modelKey === current?.modelKey ? <Check size={16} className="shrink-0 text-zinc-100" /> : null}
+                  {m.modelKey === current?.modelKey ? (
+                    <Check size={16} className="shrink-0 text-zinc-100" />
+                  ) : null}
                 </button>
               </li>
             ))}

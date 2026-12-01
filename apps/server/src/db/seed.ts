@@ -48,5 +48,7 @@ async function main() {
   console.log("[seed] done");
 }
 
-const isMain = process.argv[1] ? path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) : false;
+const isMain = process.argv[1]
+  ? path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  : false;
 if (isMain) void main();

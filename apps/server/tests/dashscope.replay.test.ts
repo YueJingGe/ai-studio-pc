@@ -6,7 +6,9 @@ import { DashScopeProvider } from "../src/providers/dashscope.js";
 import { CASSETTE_INPUT } from "../src/providers/cassetteInput.js";
 
 const cassetteDir = path.resolve("./cassettes");
-const hasCassette = fs.existsSync(cassetteDir) && fs.readdirSync(cassetteDir).some((f) => f.endsWith(".json") && f !== "meta.json");
+const hasCassette =
+  fs.existsSync(cassetteDir) &&
+  fs.readdirSync(cassetteDir).some((f) => f.endsWith(".json") && f !== "meta.json");
 describe.skipIf(!hasCassette)("DashScopeProvider cassette 回放（确定性、无需 key）", () => {
   it("submit→poll→succeeded 且输出落盘", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dashscope-replay-"));

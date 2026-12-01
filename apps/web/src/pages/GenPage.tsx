@@ -66,7 +66,10 @@ export default function GenPage() {
 
   return (
     <div className="flex h-full">
-      <section aria-label="生成表单" className="flex w-[340px] shrink-0 flex-col border-r border-[var(--line)] xl:w-[360px]">
+      <section
+        aria-label="生成表单"
+        className="flex w-[340px] shrink-0 flex-col border-r border-[var(--line)] xl:w-[360px]"
+      >
         <Tabs items={TABS} value={tab} onChange={changeTab} />
         <GenForm onCreated={() => undefined} />
       </section>

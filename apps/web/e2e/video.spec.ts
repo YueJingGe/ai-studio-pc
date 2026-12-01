@@ -32,13 +32,18 @@ test("视频生成全链路（mock provider）", async ({ page }) => {
   // 资产页：视频分类能查到该产物
   await page.goto("/assets");
   await page.getByRole("button", { name: "视频", exact: true }).click();
-  await expect(page.locator('video[aria-label^="视频资产 "]').first()).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('video[aria-label^="视频资产 "]').first()).toBeVisible({
+    timeout: 10000,
+  });
 
   // 清理：删除任务，任务与资产一并移除，避免影响其它用例
   await page.goto("/gen");
   await page.getByRole("tab", { name: /视频生成/ }).click();
   const cardAgain = page.getByLabel(/任务 /).filter({ hasText: prompt });
   await cardAgain.getByLabel("删除").click();
-  await page.getByRole("dialog", { name: "删除该生成任务？" }).getByRole("button", { name: "确认删除" }).click();
+  await page
+    .getByRole("dialog", { name: "删除该生成任务？" })
+    .getByRole("button", { name: "确认删除" })
+    .click();
   await expect(cardAgain).toHaveCount(0);
 });

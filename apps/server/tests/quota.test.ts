@@ -15,16 +15,18 @@ async function setup(remaining = 8) {
   quotaEnv.STORAGE_DIR = path.join(dir, "storage");
   quotaEnv.DATA_DIR = dir;
   const { db, persist } = await createDb(path.join(dir, "studio.db"));
-  db.insert(models).values({
-    modelKey: "qwen-image-2.1-pro",
-    name: "Qwen-Image-2.1-Pro",
-    type: "image",
-    desc: "t",
-    tag: null,
-    price: 1,
-    capabilitiesJson: JSON.stringify({ supportsPrompt: true, requiresInputs: [] }),
-    paramsJson: JSON.stringify({ sizes: ["1K"], ratios: ["1:1"], maxCount: 4 }),
-  }).run();
+  db.insert(models)
+    .values({
+      modelKey: "qwen-image-2.1-pro",
+      name: "Qwen-Image-2.1-Pro",
+      type: "image",
+      desc: "t",
+      tag: null,
+      price: 1,
+      capabilitiesJson: JSON.stringify({ supportsPrompt: true, requiresInputs: [] }),
+      paramsJson: JSON.stringify({ sizes: ["1K"], ratios: ["1:1"], maxCount: 4 }),
+    })
+    .run();
   db.insert(quotas).values({ modelKey: "qwen-image-2.1-pro", remaining }).run();
   return { dir, db, persist };
 }
@@ -37,16 +39,23 @@ async function setupVideo(remaining = 50) {
   quotaEnv.STORAGE_DIR = path.join(dir, "storage");
   quotaEnv.DATA_DIR = dir;
   const { db, persist } = await createDb(path.join(dir, "studio.db"));
-  db.insert(models).values({
-    modelKey: "wan22-i2v-flash",
-    name: "Wan2.2-I2V-Flash",
-    type: "video",
-    desc: "t",
-    tag: null,
-    price: 0,
-    capabilitiesJson: JSON.stringify({ supportsPrompt: true, requiresInputs: ["image"] }),
-    paramsJson: JSON.stringify({ sizes: ["480P"], ratios: ["自适应"], maxCount: 1, durations: [5] }),
-  }).run();
+  db.insert(models)
+    .values({
+      modelKey: "wan22-i2v-flash",
+      name: "Wan2.2-I2V-Flash",
+      type: "video",
+      desc: "t",
+      tag: null,
+      price: 0,
+      capabilitiesJson: JSON.stringify({ supportsPrompt: true, requiresInputs: ["image"] }),
+      paramsJson: JSON.stringify({
+        sizes: ["480P"],
+        ratios: ["自适应"],
+        maxCount: 1,
+        durations: [5],
+      }),
+    })
+    .run();
   db.insert(quotas).values({ modelKey: "wan22-i2v-flash", remaining }).run();
   return { dir, db, persist };
 }
@@ -60,11 +69,22 @@ describe("免费额度自记账", () => {
       submit: async () => ({ provider: "dashscope", ref: "r" }),
       poll: async () => ({ status: "pending" }),
     };
-    const app = await buildApp({ env: { ...quotaEnv } as never, db, providers: new Map([["dashscope", provider]]), queue: new InProcessQueue(2), persist });
+    const app = await buildApp({
+      env: { ...quotaEnv } as never,
+      db,
+      providers: new Map([["dashscope", provider]]),
+      queue: new InProcessQueue(2),
+      persist,
+    });
     const res = await app.inject({
       method: "POST",
       url: "/api/tasks",
-      payload: { modelKey: "qwen-image-2.1-pro", prompt: "p", params: { size: "1K", ratio: "1:1", count: 2 }, provider: "dashscope" },
+      payload: {
+        modelKey: "qwen-image-2.1-pro",
+        prompt: "p",
+        params: { size: "1K", ratio: "1:1", count: 2 },
+        provider: "dashscope",
+      },
     });
     expect(res.statusCode).toBe(202);
     expect(db.select().from(quotas).all()[0]?.remaining).toBe(6);
@@ -74,11 +94,22 @@ describe("免费额度自记账", () => {
 
   it("mock 通道提交不扣减", async () => {
     const { dir, db, persist } = await setup(8);
-    const app = await buildApp({ env: { ...quotaEnv } as never, db, providers: new Map([["mock", new MockProvider()]]), queue: new InProcessQueue(2), persist });
+    const app = await buildApp({
+      env: { ...quotaEnv } as never,
+      db,
+      providers: new Map([["mock", new MockProvider()]]),
+      queue: new InProcessQueue(2),
+      persist,
+    });
     const res = await app.inject({
       method: "POST",
       url: "/api/tasks",
-      payload: { modelKey: "qwen-image-2.1-pro", prompt: "p", params: { size: "1K", ratio: "1:1", count: 2 }, provider: "mock" },
+      payload: {
+        modelKey: "qwen-image-2.1-pro",
+        prompt: "p",
+        params: { size: "1K", ratio: "1:1", count: 2 },
+        provider: "mock",
+      },
     });
     expect(res.statusCode).toBe(202);
     expect(db.select().from(quotas).all()[0]?.remaining).toBe(8);
@@ -97,22 +128,28 @@ describe("免费额度自记账", () => {
       poll: async () => ({ status: "pending" }),
     };
     const now = Date.now();
-    db.insert(tasks).values({
-      id: "fail1",
-      modelKey: "qwen-image-2.1-pro",
-      provider: "dashscope",
-      status: "pending",
-      prompt: "p",
-      paramsJson: JSON.stringify({ size: "1K", ratio: "1:1", count: 2 }),
-      refImagesJson: "[]",
-      outputsJson: "[]",
-      credit: 0,
-      error: null,
-      providerRefJson: null,
-      createdAt: now,
-      updatedAt: now,
-    }).run();
-    await runTask({ db, providers: new Map([["dashscope", provider]]), persist }, "fail1", "dashscope");
+    db.insert(tasks)
+      .values({
+        id: "fail1",
+        modelKey: "qwen-image-2.1-pro",
+        provider: "dashscope",
+        status: "pending",
+        prompt: "p",
+        paramsJson: JSON.stringify({ size: "1K", ratio: "1:1", count: 2 }),
+        refImagesJson: "[]",
+        outputsJson: "[]",
+        credit: 0,
+        error: null,
+        providerRefJson: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    await runTask(
+      { db, providers: new Map([["dashscope", provider]]), persist },
+      "fail1",
+      "dashscope",
+    );
     expect(db.select().from(tasks).all()[0]?.status).toBe("failed");
     expect(db.select().from(quotas).all()[0]?.remaining).toBe(8);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -126,7 +163,13 @@ describe("免费额度自记账", () => {
       submit: async () => ({ provider: "dashscope", ref: "r" }),
       poll: async () => ({ status: "pending" }),
     };
-    const app = await buildApp({ env: { ...quotaEnv } as never, db, providers: new Map([["dashscope", provider]]), queue: new InProcessQueue(2), persist });
+    const app = await buildApp({
+      env: { ...quotaEnv } as never,
+      db,
+      providers: new Map([["dashscope", provider]]),
+      queue: new InProcessQueue(2),
+      persist,
+    });
     const res = await app.inject({
       method: "POST",
       url: "/api/tasks",
@@ -155,22 +198,28 @@ describe("免费额度自记账", () => {
       poll: async () => ({ status: "pending" }),
     };
     const now = Date.now();
-    db.insert(tasks).values({
-      id: "failv1",
-      modelKey: "wan22-i2v-flash",
-      provider: "dashscope",
-      status: "pending",
-      prompt: "p",
-      paramsJson: JSON.stringify({ size: "480P", ratio: "自适应", count: 1, duration: 5 }),
-      refImagesJson: "[]",
-      outputsJson: "[]",
-      credit: 0,
-      error: null,
-      providerRefJson: null,
-      createdAt: now,
-      updatedAt: now,
-    }).run();
-    await runTask({ db, providers: new Map([["dashscope", provider]]), persist }, "failv1", "dashscope");
+    db.insert(tasks)
+      .values({
+        id: "failv1",
+        modelKey: "wan22-i2v-flash",
+        provider: "dashscope",
+        status: "pending",
+        prompt: "p",
+        paramsJson: JSON.stringify({ size: "480P", ratio: "自适应", count: 1, duration: 5 }),
+        refImagesJson: "[]",
+        outputsJson: "[]",
+        credit: 0,
+        error: null,
+        providerRefJson: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    await runTask(
+      { db, providers: new Map([["dashscope", provider]]), persist },
+      "failv1",
+      "dashscope",
+    );
     expect(db.select().from(tasks).all()[0]?.status).toBe("failed");
     expect(db.select().from(quotas).all()[0]?.remaining).toBe(50);
     fs.rmSync(dir, { recursive: true, force: true });

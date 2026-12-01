@@ -19,7 +19,13 @@ export const TaskParams = z.object({
 export type TaskParams = z.infer<typeof TaskParams>;
 
 /** 视频参考素材位（对齐万相 3.0 media[] 语义） */
-export const RefMediaKind = z.enum(["first_frame", "last_frame", "reference_image", "reference_video", "reference_audio"]);
+export const RefMediaKind = z.enum([
+  "first_frame",
+  "last_frame",
+  "reference_image",
+  "reference_video",
+  "reference_audio",
+]);
 export type RefMediaKind = z.infer<typeof RefMediaKind>;
 
 export const RefMedia = z.object({

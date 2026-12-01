@@ -26,7 +26,11 @@ export interface ModelRegistryEntry {
   quota?: { initialRemaining: number; total: number; expireAt: string | null };
 }
 
-const IMAGE_PARAMS: ModelParams = { sizes: ["1K", "2K"], ratios: ["原始", "1:1", "3:4", "4:3", "9:16", "16:9"], maxCount: 4 };
+const IMAGE_PARAMS: ModelParams = {
+  sizes: ["1K", "2K"],
+  ratios: ["原始", "1:1", "3:4", "4:3", "9:16", "16:9"],
+  maxCount: 4,
+};
 /** 视频参数对齐万相 3.0：分辨率三档、含自适应比例、时长按秒、音频开关 */
 const VIDEO_PARAMS: ModelParams = {
   sizes: ["720P", "480P", "1080P"],
@@ -39,10 +43,30 @@ const VIDEO_PARAMS: ModelParams = {
  * 万相 2.x 图生视频（旧协议）：宽高比必须跟随首帧，接口无 ratio 参数，故只给「自适应」。
  * 分辨率/时长档位按各模型官方可选值收窄，越档提交会被服务端校验拦下。
  */
-const I2V_PARAMS_25: ModelParams = { sizes: ["720P", "480P", "1080P"], ratios: ["自适应"], maxCount: 1, durations: [5, 10] };
-const I2V_PARAMS_22: ModelParams = { sizes: ["1080P", "480P"], ratios: ["自适应"], maxCount: 1, durations: [5] };
-const I2V_PARAMS_FLASH: ModelParams = { sizes: ["1080P", "720P", "480P"], ratios: ["自适应"], maxCount: 1, durations: [5] };
-const I2V_PARAMS_21: ModelParams = { sizes: ["720P"], ratios: ["自适应"], maxCount: 1, durations: [5] };
+const I2V_PARAMS_25: ModelParams = {
+  sizes: ["720P", "480P", "1080P"],
+  ratios: ["自适应"],
+  maxCount: 1,
+  durations: [5, 10],
+};
+const I2V_PARAMS_22: ModelParams = {
+  sizes: ["1080P", "480P"],
+  ratios: ["自适应"],
+  maxCount: 1,
+  durations: [5],
+};
+const I2V_PARAMS_FLASH: ModelParams = {
+  sizes: ["1080P", "720P", "480P"],
+  ratios: ["自适应"],
+  maxCount: 1,
+  durations: [5],
+};
+const I2V_PARAMS_21: ModelParams = {
+  sizes: ["720P"],
+  ratios: ["自适应"],
+  maxCount: 1,
+  durations: [5],
+};
 const BASIC_CAPS: ModelCapabilities = { supportsPrompt: true, requiresInputs: [] };
 
 /**

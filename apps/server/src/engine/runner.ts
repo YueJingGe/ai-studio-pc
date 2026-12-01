@@ -44,8 +44,14 @@ function refundQuota(db: Db, modelKey: string, paramsJson: string): void {
   if (!entry?.quota) return;
   const q = db.select().from(quotas).where(eq(quotas.modelKey, modelKey)).all()[0];
   if (!q) return;
-  const units = quotaUnitsOf(entry, JSON.parse(paramsJson) as { count?: number; duration?: number });
-  db.update(quotas).set({ remaining: Math.min(entry.quota.total, q.remaining + units) }).where(eq(quotas.modelKey, modelKey)).run();
+  const units = quotaUnitsOf(
+    entry,
+    JSON.parse(paramsJson) as { count?: number; duration?: number },
+  );
+  db.update(quotas)
+    .set({ remaining: Math.min(entry.quota.total, q.remaining + units) })
+    .where(eq(quotas.modelKey, modelKey))
+    .run();
 }
 
 /** 资产类型取自模型注册表 type（缺失兜底 image）；不再靠 modelKey 前缀猜 */
@@ -57,7 +63,9 @@ export function assetTypeOf(db: Db, modelKey: string): AssetType {
 
 /** 非业务异常（断网/超时等）兜底为可读中文，避免任务卡直接晒 stack 类英文 */
 function friendlyRuntimeError(message: string): string {
-  if (/fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|socket hang up|network/i.test(message)) {
+  if (
+    /fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|socket hang up|network/i.test(message)
+  ) {
     return `网络异常，无法连接生成服务：请检查网络后重试（原始信息：${message.slice(0, 120)}）`;
   }
   return message;
@@ -67,7 +75,11 @@ function friendlyRuntimeError(message: string): string {
  * 任务执行：pending→running→(succeeded|failed)，成功时产出资产；任何异常都落 failed，绝不滞留 pending。
  * providerName 为路由提交时解析出的实例 name；poll 阶段按 ref.provider 回路由（历史任务不受影响）。
  */
-export async function runTask(deps: RunnerDeps, taskId: string, providerName: string): Promise<void> {
+export async function runTask(
+  deps: RunnerDeps,
+  taskId: string,
+  providerName: string,
+): Promise<void> {
   try {
     await runTaskInner(deps, taskId, providerName);
   } catch (e) {
@@ -76,10 +88,15 @@ export async function runTask(deps: RunnerDeps, taskId: string, providerName: st
     if (row && !isTerminal(row.status as TaskView["status"])) {
       assertTransition(row.status as TaskView["status"], "failed");
       db.update(tasks)
-        .set({ status: "failed", error: friendlyRuntimeError(e instanceof Error ? e.message : String(e)), updatedAt: Date.now() })
+        .set({
+          status: "failed",
+          error: friendlyRuntimeError(e instanceof Error ? e.message : String(e)),
+          updatedAt: Date.now(),
+        })
         .where(eq(tasks.id, taskId))
         .run();
-      if (deps.providers.get(row.provider as ProviderKey)?.consumesQuota) refundQuota(db, row.modelKey, row.paramsJson);
+      if (deps.providers.get(row.provider as ProviderKey)?.consumesQuota)
+        refundQuota(db, row.modelKey, row.paramsJson);
       persist();
     }
   }
@@ -101,7 +118,10 @@ async function runTaskInner(deps: RunnerDeps, taskId: string, providerName: stri
   if (!ref) {
     if (row.status === "pending") {
       assertTransition("pending", "running");
-      db.update(tasks).set({ status: "running", updatedAt: Date.now() }).where(eq(tasks.id, taskId)).run();
+      db.update(tasks)
+        .set({ status: "running", updatedAt: Date.now() })
+        .where(eq(tasks.id, taskId))
+        .run();
       deps.persist();
     }
     ref = await submitProvider.submit({
@@ -118,7 +138,10 @@ async function runTaskInner(deps: RunnerDeps, taskId: string, providerName: stri
       .run();
     deps.persist();
   } else if (row.status === "pending") {
-    db.update(tasks).set({ status: "running", updatedAt: Date.now() }).where(eq(tasks.id, taskId)).run();
+    db.update(tasks)
+      .set({ status: "running", updatedAt: Date.now() })
+      .where(eq(tasks.id, taskId))
+      .run();
     deps.persist();
   }
 
@@ -141,16 +164,26 @@ async function runTaskInner(deps: RunnerDeps, taskId: string, providerName: stri
       if (result.outputs.length === 0) {
         assertTransition(from, "failed");
         db.update(tasks)
-          .set({ status: "failed", error: "生成服务返回成功但没有产物，请调整参数后重试", updatedAt: now })
+          .set({
+            status: "failed",
+            error: "生成服务返回成功但没有产物，请调整参数后重试",
+            updatedAt: now,
+          })
           .where(eq(tasks.id, taskId))
           .run();
-        if (deps.providers.get(row.provider as ProviderKey)?.consumesQuota) refundQuota(db, row.modelKey, row.paramsJson);
+        if (deps.providers.get(row.provider as ProviderKey)?.consumesQuota)
+          refundQuota(db, row.modelKey, row.paramsJson);
         deps.persist();
         return;
       }
       assertTransition(from, "succeeded");
       db.update(tasks)
-        .set({ status: "succeeded", outputsJson: JSON.stringify(result.outputs), error: null, updatedAt: now })
+        .set({
+          status: "succeeded",
+          outputsJson: JSON.stringify(result.outputs),
+          error: null,
+          updatedAt: now,
+        })
         .where(eq(tasks.id, taskId))
         .run();
       const assetType = assetTypeOf(db, row.modelKey);
@@ -174,7 +207,8 @@ async function runTaskInner(deps: RunnerDeps, taskId: string, providerName: stri
       .set({ status: "failed", error: result.error, updatedAt: now })
       .where(eq(tasks.id, taskId))
       .run();
-    if (deps.providers.get(row.provider as ProviderKey)?.consumesQuota) refundQuota(db, row.modelKey, row.paramsJson);
+    if (deps.providers.get(row.provider as ProviderKey)?.consumesQuota)
+      refundQuota(db, row.modelKey, row.paramsJson);
     deps.persist();
     return;
   }

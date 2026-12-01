@@ -54,7 +54,9 @@ async function flattenToOpaque(file: File): Promise<File> {
     ctx.drawImage(bitmap, 0, 0);
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.92));
     if (!blob) return file;
-    return new File([blob], `${file.name.replace(/\.[^.]+$/, "") || "ref"}.jpg`, { type: "image/jpeg" });
+    return new File([blob], `${file.name.replace(/\.[^.]+$/, "") || "ref"}.jpg`, {
+      type: "image/jpeg",
+    });
   } catch {
     return file; // 浏览器解不开的格式（如部分 bmp）按原文件上传，由服务端兜底提示
   }
@@ -85,7 +87,9 @@ function MediaThumb({ media }: { media: RefMedia }) {
     );
   }
   if (media.kind === "reference_video") {
-    return <video src={media.url} muted preload="metadata" className="h-full w-full object-cover" />;
+    return (
+      <video src={media.url} muted preload="metadata" className="h-full w-full object-cover" />
+    );
   }
   return <img src={media.url} alt="" className="h-full w-full object-cover" />;
 }
@@ -120,13 +124,22 @@ export function RefMediaUpload({ onInsertRef }: { onInsertRef?: (label: string) 
         const kind = firstFrame ? "first_frame" : kindOf(file);
         if (!kind) throw new Error(`不支持的素材类型: ${file.name}`);
         // 真实通道：参考视频/音频官方只收公网 URL（不支持 base64），引导用「输入 URL」
-        if (provider === "dashscope" && (kind === "reference_video" || kind === "reference_audio")) {
-          throw new Error(`${baseLabel(kind)}走真实通道需公网 URL（官方不支持本地文件），请用下方「输入 URL」添加`);
+        if (
+          provider === "dashscope" &&
+          (kind === "reference_video" || kind === "reference_audio")
+        ) {
+          throw new Error(
+            `${baseLabel(kind)}走真实通道需公网 URL（官方不支持本地文件），请用下方「输入 URL」添加`,
+          );
         }
         if (next.filter((m) => m.kind === kind).length >= LIMITS[kind]) {
           throw new Error(`${baseLabel(kind)}最多 ${LIMITS[kind]} 个`);
         }
-        const res = await api.upload(kind === "reference_video" || kind === "reference_audio" ? file : await flattenToOpaque(file));
+        const res = await api.upload(
+          kind === "reference_video" || kind === "reference_audio"
+            ? file
+            : await flattenToOpaque(file),
+        );
         next.push({ kind, url: res.url });
       }
       set({ refMedia: next });
@@ -174,8 +187,16 @@ export function RefMediaUpload({ onInsertRef }: { onInsertRef?: (label: string) 
       ) : (
         <div className="flex flex-wrap gap-2">
           {refMedia.map((media, i) => (
-            <div key={`${media.url}-${i}`} className="group relative h-20 w-20 overflow-hidden rounded-lg border border-[var(--line)]">
-              <button type="button" aria-label={`在提示词中引用${labelOf(i, refMedia)}`} onClick={() => onInsertRef?.(labelOf(i, refMedia))} className="h-full w-full">
+            <div
+              key={`${media.url}-${i}`}
+              className="group relative h-20 w-20 overflow-hidden rounded-lg border border-[var(--line)]"
+            >
+              <button
+                type="button"
+                aria-label={`在提示词中引用${labelOf(i, refMedia)}`}
+                onClick={() => onInsertRef?.(labelOf(i, refMedia))}
+                className="h-full w-full"
+              >
                 <MediaThumb media={media} />
               </button>
               <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/55 px-1.5 py-0.5 text-[10px] text-zinc-100">
@@ -233,7 +254,9 @@ export function RefMediaUpload({ onInsertRef }: { onInsertRef?: (label: string) 
                   }}
                   className={clsx(
                     "rounded-md px-2 py-1 text-[11px] transition-colors",
-                    urlKind === k.key ? "bg-sky-500/15 text-sky-200" : "bg-[var(--panel-2)] text-zinc-400 hover:text-zinc-200",
+                    urlKind === k.key
+                      ? "bg-sky-500/15 text-sky-200"
+                      : "bg-[var(--panel-2)] text-zinc-400 hover:text-zinc-200",
                   )}
                 >
                   {k.label}
@@ -284,7 +307,9 @@ export function RefMediaUpload({ onInsertRef }: { onInsertRef?: (label: string) 
         className="sr-only"
         onChange={(e) => void onFiles(e.target.files)}
       />
-      {uploading && refMedia.length > 0 ? <p className="mt-1 px-1 text-xs text-zinc-500">上传中…</p> : null}
+      {uploading && refMedia.length > 0 ? (
+        <p className="mt-1 px-1 text-xs text-zinc-500">上传中…</p>
+      ) : null}
       {error ? <p className="mt-1 px-1 text-xs text-red-400">{error}</p> : null}
     </div>
   );

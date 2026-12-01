@@ -5,11 +5,26 @@ import clsx from "clsx";
 import { useGenDraft } from "../../stores/genDraft";
 
 function RatioIcon({ ratio }: { ratio: string }) {
-  if (ratio === "原始") return <span className="grid h-4 w-4 place-items-center rounded-[3px] border border-current text-[8px]">原</span>;
-  if (ratio === "自适应") return <span className="grid h-4 w-4 place-items-center rounded-[3px] border border-dashed border-current text-[8px]">自</span>;
+  if (ratio === "原始")
+    return (
+      <span className="grid h-4 w-4 place-items-center rounded-[3px] border border-current text-[8px]">
+        原
+      </span>
+    );
+  if (ratio === "自适应")
+    return (
+      <span className="grid h-4 w-4 place-items-center rounded-[3px] border border-dashed border-current text-[8px]">
+        自
+      </span>
+    );
   const [w, h] = ratio.split(":").map(Number);
   const style = w && h ? { aspectRatio: `${w} / ${h}` } : undefined;
-  return <span className="block h-4 rounded-[3px] border border-current" style={{ ...style, width: w && h && w > h ? 18 : undefined, maxWidth: 18, minWidth: 10 }} />;
+  return (
+    <span
+      className="block h-4 rounded-[3px] border border-current"
+      style={{ ...style, width: w && h && w > h ? 18 : undefined, maxWidth: 18, minWidth: 10 }}
+    />
+  );
 }
 
 export function ParamPanel({ model }: { model?: ModelInfo }) {
@@ -34,7 +49,10 @@ export function ParamPanel({ model }: { model?: ModelInfo }) {
     const rect = btnRef.current?.getBoundingClientRect();
     if (rect) {
       const width = isVideo ? 320 : 288;
-      setPos({ left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)), bottom: window.innerHeight - rect.top + 8 });
+      setPos({
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+        bottom: window.innerHeight - rect.top + 8,
+      });
     }
     setOpen(true);
   }
@@ -59,18 +77,28 @@ export function ParamPanel({ model }: { model?: ModelInfo }) {
             role="dialog"
             aria-label="生成参数"
             style={pos ? { left: pos.left, bottom: pos.bottom } : undefined}
-            className={clsx("fixed z-30 rounded-2xl border border-[var(--line)] bg-[var(--panel-2)] p-4 shadow-2xl", isVideo ? "w-80" : "w-72")}
+            className={clsx(
+              "fixed z-30 rounded-2xl border border-[var(--line)] bg-[var(--panel-2)] p-4 shadow-2xl",
+              isVideo ? "w-80" : "w-72",
+            )}
           >
             <p className="mb-2 text-xs text-zinc-400">分辨率</p>
             <div
               className="mb-4 grid gap-1 rounded-lg bg-[var(--panel)] p-1"
-              style={{ gridTemplateColumns: `repeat(${Math.min(sizes.length, 3)}, minmax(0, 1fr))` }}
+              style={{
+                gridTemplateColumns: `repeat(${Math.min(sizes.length, 3)}, minmax(0, 1fr))`,
+              }}
             >
               {sizes.map((s) => (
                 <button
                   key={s}
                   onClick={() => set({ size: s })}
-                  className={clsx("rounded-md py-1.5 text-sm", size === s ? "bg-[var(--panel-2)] text-white" : "text-zinc-400 hover:text-zinc-100")}
+                  className={clsx(
+                    "rounded-md py-1.5 text-sm",
+                    size === s
+                      ? "bg-[var(--panel-2)] text-white"
+                      : "text-zinc-400 hover:text-zinc-100",
+                  )}
                 >
                   {s}
                 </button>
@@ -79,14 +107,21 @@ export function ParamPanel({ model }: { model?: ModelInfo }) {
             {ratios.length > 1 ? (
               <>
                 <p className="mb-2 text-xs text-zinc-400">比例</p>
-                <div className={clsx("mb-4 grid gap-1 rounded-lg bg-[var(--panel)] p-1", isVideo ? "grid-cols-6" : "grid-cols-7")}>
+                <div
+                  className={clsx(
+                    "mb-4 grid gap-1 rounded-lg bg-[var(--panel)] p-1",
+                    isVideo ? "grid-cols-6" : "grid-cols-7",
+                  )}
+                >
                   {ratios.map((r) => (
                     <button
                       key={r}
                       onClick={() => set({ ratio: r })}
                       className={clsx(
                         "flex flex-col items-center gap-1 rounded-md py-1.5 text-[10px]",
-                        ratio === r ? "bg-[var(--panel-2)] text-white" : "text-zinc-400 hover:text-zinc-100",
+                        ratio === r
+                          ? "bg-[var(--panel-2)] text-white"
+                          : "text-zinc-400 hover:text-zinc-100",
                       )}
                     >
                       <RatioIcon ratio={r} />
@@ -115,7 +150,9 @@ export function ParamPanel({ model }: { model?: ModelInfo }) {
                   max={durations.length - 1}
                   step={1}
                   value={durationIndex}
-                  onChange={(e) => set({ duration: durations[Number(e.target.value)] ?? durations[0] ?? 5 })}
+                  onChange={(e) =>
+                    set({ duration: durations[Number(e.target.value)] ?? durations[0] ?? 5 })
+                  }
                   className="mb-1 w-full accent-white"
                 />
                 <div className="mb-4 flex justify-between text-[10px] text-zinc-500">
@@ -142,9 +179,17 @@ export function ParamPanel({ model }: { model?: ModelInfo }) {
                   aria-checked={audio}
                   aria-label="输出音频"
                   onClick={() => set({ audio: !audio })}
-                  className={clsx("h-5 w-9 rounded-full p-0.5 transition-colors", audio ? "bg-white" : "bg-[var(--panel)]")}
+                  className={clsx(
+                    "h-5 w-9 rounded-full p-0.5 transition-colors",
+                    audio ? "bg-white" : "bg-[var(--panel)]",
+                  )}
                 >
-                  <span className={clsx("block h-4 w-4 rounded-full transition-transform", audio ? "translate-x-4 bg-black" : "bg-zinc-400")} />
+                  <span
+                    className={clsx(
+                      "block h-4 w-4 rounded-full transition-transform",
+                      audio ? "translate-x-4 bg-black" : "bg-zinc-400",
+                    )}
+                  />
                 </button>
               </div>
             ) : null}
@@ -156,7 +201,12 @@ export function ParamPanel({ model }: { model?: ModelInfo }) {
                     <button
                       key={i}
                       onClick={() => set({ count: i + 1 })}
-                      className={clsx("rounded-md py-1.5 text-sm", count === i + 1 ? "bg-[var(--panel-2)] text-white" : "text-zinc-400 hover:text-zinc-100")}
+                      className={clsx(
+                        "rounded-md py-1.5 text-sm",
+                        count === i + 1
+                          ? "bg-[var(--panel-2)] text-white"
+                          : "text-zinc-400 hover:text-zinc-100",
+                      )}
                     >
                       {i + 1}
                     </button>

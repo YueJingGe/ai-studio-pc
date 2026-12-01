@@ -11,7 +11,13 @@ import { TaskCard } from "./TaskCard";
 
 type Filter = "all" | "video" | "image";
 
-export function ResultsArea({ mode, onEdit }: { mode: "image" | "video"; onEdit: (task: TaskView) => void }) {
+export function ResultsArea({
+  mode,
+  onEdit,
+}: {
+  mode: "image" | "video";
+  onEdit: (task: TaskView) => void;
+}) {
   const [filter, setFilter] = useState<Filter>(mode);
   const [pendingDelete, setPendingDelete] = useState<TaskView | null>(null);
   const queryClient = useQueryClient();
@@ -25,7 +31,9 @@ export function ResultsArea({ mode, onEdit }: { mode: "image" | "video"; onEdit:
     queryFn: () => api.tasks(),
     refetchInterval: (q) => {
       const tasks = q.state.data?.tasks ?? [];
-      const active = tasks.some((t) => !(TERMINAL_STATUSES as readonly string[]).includes(t.status));
+      const active = tasks.some(
+        (t) => !(TERMINAL_STATUSES as readonly string[]).includes(t.status),
+      );
       if (!active) return false;
       return backoffInterval("running", q.state.dataUpdateCount);
     },
@@ -40,7 +48,8 @@ export function ResultsArea({ mode, onEdit }: { mode: "image" | "video"; onEdit:
     for (const t of data?.tasks ?? []) {
       next[t.id] = t.status;
       const was = prev[t.id];
-      if (was && was !== t.status && (TERMINAL_STATUSES as readonly string[]).includes(t.status)) newlyTerminal = true;
+      if (was && was !== t.status && (TERMINAL_STATUSES as readonly string[]).includes(t.status))
+        newlyTerminal = true;
     }
     statusesRef.current = next;
     if (newlyTerminal) void queryClient.invalidateQueries({ queryKey: ["models"] });
@@ -85,8 +94,18 @@ export function ResultsArea({ mode, onEdit }: { mode: "image" | "video"; onEdit:
       provider: draft.provider,
       prompt: task.prompt,
       params,
-      refImages: taskType === "image" ? (useDraft && draft.refImages.length > 0 ? draft.refImages : task.refImages) : undefined,
-      refMedia: taskType === "video" ? (useDraft && draft.refMedia.length > 0 ? draft.refMedia : task.refMedia) : undefined,
+      refImages:
+        taskType === "image"
+          ? useDraft && draft.refImages.length > 0
+            ? draft.refImages
+            : task.refImages
+          : undefined,
+      refMedia:
+        taskType === "video"
+          ? useDraft && draft.refMedia.length > 0
+            ? draft.refMedia
+            : task.refMedia
+          : undefined,
     });
     await queryClient.invalidateQueries({ queryKey: ["tasks"] });
   }
@@ -104,7 +123,12 @@ export function ResultsArea({ mode, onEdit }: { mode: "image" | "video"; onEdit:
           <button
             key={key}
             onClick={() => setFilter(key)}
-            className={clsx("rounded-lg px-3 py-1.5", filter === key ? "bg-[var(--panel-2)] text-white" : "text-zinc-400 hover:text-zinc-100")}
+            className={clsx(
+              "rounded-lg px-3 py-1.5",
+              filter === key
+                ? "bg-[var(--panel-2)] text-white"
+                : "text-zinc-400 hover:text-zinc-100",
+            )}
           >
             {label}
           </button>
@@ -115,7 +139,15 @@ export function ResultsArea({ mode, onEdit }: { mode: "image" | "video"; onEdit:
       ) : (
         <div className="space-y-4 px-6 pb-8">
           {tasks.map((t) => (
-            <TaskCard key={t.id} task={t} model={modelOf(t)} onRegenerate={(x) => void resubmit(x)} onEdit={onEdit} onDelete={(x) => setPendingDelete(x)} onCancel={(x) => void cancelTask(x)} />
+            <TaskCard
+              key={t.id}
+              task={t}
+              model={modelOf(t)}
+              onRegenerate={(x) => void resubmit(x)}
+              onEdit={onEdit}
+              onDelete={(x) => setPendingDelete(x)}
+              onCancel={(x) => void cancelTask(x)}
+            />
           ))}
         </div>
       )}

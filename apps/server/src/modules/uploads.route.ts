@@ -4,13 +4,25 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 
 /** 参考内容：图片（文生图/首帧）、视频与音频（万相参考素材）；svg 等矢量格式模型不接受，直接拒 */
-const ALLOWED_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".bmp", ".mp4", ".mov", ".mp3", ".wav"]);
+const ALLOWED_EXT = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".bmp",
+  ".mp4",
+  ".mov",
+  ".mp3",
+  ".wav",
+]);
 
 export function uploadsRoute(app: FastifyInstance, storageDir: string): void {
   app.post("/api/uploads", async (request, reply) => {
     const file = await request.file();
     if (!file) {
-      return reply.status(400).send({ code: "NO_FILE", message: "未收到上传文件", requestId: request.id });
+      return reply
+        .status(400)
+        .send({ code: "NO_FILE", message: "未收到上传文件", requestId: request.id });
     }
     const ext = path.extname(file.filename || "").toLowerCase();
     if (!ALLOWED_EXT.has(ext)) {

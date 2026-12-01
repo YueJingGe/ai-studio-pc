@@ -29,6 +29,9 @@ test("任务卡提示词 hover 出一键复制", async ({ page, context }) => {
   // 清理：按 aria-label 精确删除本任务，避免误删同提示词的历史卡片
   const label = await card.getAttribute("aria-label");
   await card.getByLabel("删除").click();
-  await page.getByRole("dialog", { name: "删除该生成任务？" }).getByRole("button", { name: "确认删除" }).click();
+  await page
+    .getByRole("dialog", { name: "删除该生成任务？" })
+    .getByRole("button", { name: "确认删除" })
+    .click();
   await expect(page.getByLabel(label ?? "")).toHaveCount(0);
 });

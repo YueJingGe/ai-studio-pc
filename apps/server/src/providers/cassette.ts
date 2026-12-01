@@ -19,7 +19,11 @@ export class Cassette {
   ) {}
 
   keyFor(method: string, p: string, body: unknown): string {
-    return crypto.createHash("sha256").update(`${method}\n${p}\n${JSON.stringify(body)}`).digest("hex").slice(0, 16);
+    return crypto
+      .createHash("sha256")
+      .update(`${method}\n${p}\n${JSON.stringify(body)}`)
+      .digest("hex")
+      .slice(0, 16);
   }
 
   private fileFor(key: string): string {

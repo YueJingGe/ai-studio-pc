@@ -13,20 +13,25 @@ it("模型提交尚未返回时，任务已经显示生成中并持久化", asyn
   const file = path.join(dir, "studio.db");
   const studio = await createDb(file);
   const now = Date.now();
-  studio.db.insert(tasks).values({
-    id: "slow-submit",
-    modelKey: "test-image",
-    status: "pending",
-    prompt: "一只猫",
-    paramsJson: JSON.stringify({ size: "1K", ratio: "1:1", count: 1 }),
-    refImagesJson: "[]",
-    outputsJson: "[]",
-    credit: 0,
-    createdAt: now,
-    updatedAt: now,
-  }).run();
+  studio.db
+    .insert(tasks)
+    .values({
+      id: "slow-submit",
+      modelKey: "test-image",
+      status: "pending",
+      prompt: "一只猫",
+      paramsJson: JSON.stringify({ size: "1K", ratio: "1:1", count: 1 }),
+      refImagesJson: "[]",
+      outputsJson: "[]",
+      credit: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
   let release!: (ref: ProviderRef) => void;
-  const submitted = new Promise<ProviderRef>((resolve) => { release = resolve; });
+  const submitted = new Promise<ProviderRef>((resolve) => {
+    release = resolve;
+  });
   const provider: ProviderAdapter = {
     name: "test",
     submit: () => submitted,

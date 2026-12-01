@@ -48,7 +48,11 @@ describe("tasks integration (mock provider)", () => {
     const created = await app.inject({
       method: "POST",
       url: "/api/tasks",
-      payload: { modelKey: "qwen-image-2.1-pro", prompt: "一只猫", params: { size: "1K", ratio: "1:1", count: 2 } },
+      payload: {
+        modelKey: "qwen-image-2.1-pro",
+        prompt: "一只猫",
+        params: { size: "1K", ratio: "1:1", count: 2 },
+      },
     });
     expect(created.statusCode).toBe(202);
     const task = (created.json() as { task: { id: string; status: string; credit: number } }).task;
@@ -86,7 +90,11 @@ describe("tasks integration (mock provider)", () => {
     const imgOnly = await app.inject({
       method: "POST",
       url: "/api/tasks",
-      payload: { modelKey: "qwen-image-2.1-pro", params: { size: "1K", ratio: "1:1", count: 1 }, refImages: ["/static/mock/mock-1.svg"] },
+      payload: {
+        modelKey: "qwen-image-2.1-pro",
+        params: { size: "1K", ratio: "1:1", count: 1 },
+        refImages: ["/static/mock/mock-1.svg"],
+      },
     });
     expect(imgOnly.statusCode).toBe(202);
     // 空输入（无 prompt 无图）应 400
@@ -97,9 +105,12 @@ describe("tasks integration (mock provider)", () => {
     });
     expect(empty.statusCode).toBe(400);
 
-
     // 校验失败信封
-    const bad = await app.inject({ method: "POST", url: "/api/tasks", payload: { modelKey: "", prompt: "" } });
+    const bad = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { modelKey: "", prompt: "" },
+    });
     expect(bad.statusCode).toBe(400);
     expect((bad.json() as { code: string }).code).toBe("VALIDATION_ERROR");
 
@@ -134,7 +145,13 @@ describe("runner 异常兜底", () => {
       })
       .run();
 
-    const env = { PORT: 0, HOST: "127.0.0.1", PROVIDER: "mock", DATA_DIR: dir, STORAGE_DIR: path.join(dir, "storage") } as const;
+    const env = {
+      PORT: 0,
+      HOST: "127.0.0.1",
+      PROVIDER: "mock",
+      DATA_DIR: dir,
+      STORAGE_DIR: path.join(dir, "storage"),
+    } as const;
     const throwing = {
       name: "throwing",
       submit: async () => {
@@ -199,7 +216,12 @@ describe("runner 异常兜底", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/tasks",
-      payload: { modelKey: "qwen-image-2.1-pro", prompt: "x", params: { size: "1K", ratio: "1:1", count: 1 }, provider: "dashscope" },
+      payload: {
+        modelKey: "qwen-image-2.1-pro",
+        prompt: "x",
+        params: { size: "1K", ratio: "1:1", count: 1 },
+        provider: "dashscope",
+      },
     });
     expect(res.statusCode).toBe(400);
     expect((res.json() as { code: string }).code).toBe("PROVIDER_UNAVAILABLE");

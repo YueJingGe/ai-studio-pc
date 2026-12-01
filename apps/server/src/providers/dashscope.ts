@@ -2,7 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CreateTaskInput } from "@ai-studio/contracts";
 import type { ProviderAdapter, ProviderPollResult, ProviderRef } from "./base.js";
-import { MODEL_REGISTRY, providerModelFor, type ModelRegistryEntry } from "../config/modelRegistry.js";
+import {
+  MODEL_REGISTRY,
+  providerModelFor,
+  type ModelRegistryEntry,
+} from "../config/modelRegistry.js";
 import { Cassette, type CassetteMode } from "./cassette.js";
 import { assertPublicMediaUrl, friendlyDashScopeError } from "./dashscopeErrors.js";
 
@@ -29,10 +33,17 @@ interface RefPayload {
 }
 
 /** 按文件头识别图片真实格式：扩展名可能与内容不符（改过后缀/导出异常），必须以内容为准 */
-export function sniffImageMime(buf: Buffer): "image/png" | "image/jpeg" | "image/webp" | "image/bmp" | null {
-  if (buf.length > 8 && buf[0] === 0x89 && buf.subarray(1, 4).toString("latin1") === "PNG") return "image/png";
+export function sniffImageMime(
+  buf: Buffer,
+): "image/png" | "image/jpeg" | "image/webp" | "image/bmp" | null {
+  if (buf.length > 8 && buf[0] === 0x89 && buf.subarray(1, 4).toString("latin1") === "PNG")
+    return "image/png";
   if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
-  if (buf.length > 12 && buf.subarray(0, 4).toString("latin1") === "RIFF" && buf.subarray(8, 12).toString("latin1") === "WEBP") {
+  if (
+    buf.length > 12 &&
+    buf.subarray(0, 4).toString("latin1") === "RIFF" &&
+    buf.subarray(8, 12).toString("latin1") === "WEBP"
+  ) {
     return "image/webp";
   }
   if (buf.length > 2 && buf[0] === 0x42 && buf[1] === 0x4d) return "image/bmp";
@@ -48,14 +59,42 @@ export function pngHasAlpha(buf: Buffer): boolean {
 
 /** size(1K/2K) × ratio → qwen-image 像素（16 的倍数，边长 ≤2048） */
 const SIZE_MAP: Record<string, Record<string, string>> = {
-  "1K": { "1:1": "1024*1024", "3:4": "960*1280", "4:3": "1280*960", "9:16": "720*1280", "16:9": "1280*720", 原始: "1024*1024" },
-  "2K": { "1:1": "2048*2048", "3:4": "1536*2048", "4:3": "2048*1536", "9:16": "1152*2048", "16:9": "2048*1152", 原始: "2048*2048" },
+  "1K": {
+    "1:1": "1024*1024",
+    "3:4": "960*1280",
+    "4:3": "1280*960",
+    "9:16": "720*1280",
+    "16:9": "1280*720",
+    原始: "1024*1024",
+  },
+  "2K": {
+    "1:1": "2048*2048",
+    "3:4": "1536*2048",
+    "4:3": "2048*1536",
+    "9:16": "1152*2048",
+    "16:9": "2048*1152",
+    原始: "2048*2048",
+  },
 };
 
 /** wan2.6-t2i（万象 V2 新协议）：总像素须落在 [1280*1280, 1440*1440]；1K 取官方推荐值，2K 钳到上限档 */
 const WAN26_SIZE_MAP: Record<string, Record<string, string>> = {
-  "1K": { "1:1": "1280*1280", "3:4": "1104*1472", "4:3": "1472*1104", "9:16": "960*1696", "16:9": "1696*960", 原始: "1280*1280" },
-  "2K": { "1:1": "1440*1440", "3:4": "1200*1600", "4:3": "1600*1200", "9:16": "1088*1904", "16:9": "1904*1088", 原始: "1440*1440" },
+  "1K": {
+    "1:1": "1280*1280",
+    "3:4": "1104*1472",
+    "4:3": "1472*1104",
+    "9:16": "960*1696",
+    "16:9": "1696*960",
+    原始: "1280*1280",
+  },
+  "2K": {
+    "1:1": "1440*1440",
+    "3:4": "1200*1600",
+    "4:3": "1600*1200",
+    "9:16": "1088*1904",
+    "16:9": "1904*1088",
+    原始: "1440*1440",
+  },
 };
 
 export function pixelsFor(size: string, ratio: string, table: "qwen" | "wan26" = "qwen"): string {
@@ -98,11 +137,17 @@ export class DashScopeProvider implements ProviderAdapter {
     this.cassette = new Cassette(opts.cassetteDir, opts.cassetteMode);
   }
 
-  private async apiJson<T>(method: "GET" | "POST", apiPath: string, body?: unknown, asyncHeader = true): Promise<{ status: number; json: T }> {
+  private async apiJson<T>(
+    method: "GET" | "POST",
+    apiPath: string,
+    body?: unknown,
+    asyncHeader = true,
+  ): Promise<{ status: number; json: T }> {
     const key = this.cassette.keyFor(method, apiPath, { body: body ?? null, asyncHeader });
     if (this.cassette.mode === "replay") {
       const entry = this.cassette.find(key);
-      if (!entry || entry.response.json === undefined) throw new Error(`cassette miss: ${method} ${apiPath} (${key})`);
+      if (!entry || entry.response.json === undefined)
+        throw new Error(`cassette miss: ${method} ${apiPath} (${key})`);
       return { status: entry.response.status, json: entry.response.json as T };
     }
     const res = await fetch(`${this.opts.baseUrl ?? "https://dashscope.aliyuncs.com"}${apiPath}`, {
@@ -116,13 +161,22 @@ export class DashScopeProvider implements ProviderAdapter {
     });
     const json = (await res.json()) as T;
     if (this.cassette.mode === "record") {
-      this.cassette.save({ key, request: { method, path: apiPath, body: { body: body ?? null, asyncHeader } }, response: { status: res.status, json } });
+      this.cassette.save({
+        key,
+        request: { method, path: apiPath, body: { body: body ?? null, asyncHeader } },
+        response: { status: res.status, json },
+      });
     }
     return { status: res.status, json };
   }
 
   /** Throttling.* / 429 退避重试（wan 系列 QPS 低，异步被拒后立即补打易自限流） */
-  private async apiJsonWithRetry<T>(method: "GET" | "POST", apiPath: string, body?: unknown, asyncHeader = true): Promise<{ status: number; json: T }> {
+  private async apiJsonWithRetry<T>(
+    method: "GET" | "POST",
+    apiPath: string,
+    body?: unknown,
+    asyncHeader = true,
+  ): Promise<{ status: number; json: T }> {
     const delays = [1500, 3000, 6000];
     let last: { status: number; json: T } | null = null;
     for (let attempt = 0; ; attempt += 1) {
@@ -153,7 +207,11 @@ export class DashScopeProvider implements ProviderAdapter {
       if (!res.ok) throw new Error(friendlyDashScopeError("download", { status: res.status }));
       buf = Buffer.from(await res.arrayBuffer());
       if (this.cassette.mode === "record") {
-        this.cassette.save({ key, request: { method: "GET", path: url, body: null }, response: { status: res.status, blob: buf.toString("base64") } });
+        this.cassette.save({
+          key,
+          request: { method: "GET", path: url, body: null },
+          response: { status: res.status, blob: buf.toString("base64") },
+        });
       }
     }
     const dir = path.join(this.opts.storageDir, "generated");
@@ -177,9 +235,14 @@ export class DashScopeProvider implements ProviderAdapter {
     }
     // 以文件头为准：扩展名与实际内容不符（改后缀、导出异常）会让官方返回 cannot identify image file
     const mime = sniffImageMime(buf);
-    if (!mime) throw new Error(`参考图无法识别为 png/jpg/webp/bmp（文件 ${ext || "无扩展名"}）：请重新导出后再上传`);
+    if (!mime)
+      throw new Error(
+        `参考图无法识别为 png/jpg/webp/bmp（文件 ${ext || "无扩展名"}）：请重新导出后再上传`,
+      );
     if (opts.opaquePngOnly && pngHasAlpha(buf)) {
-      throw new Error("首帧带透明背景：万相图生视频不支持 PNG 透明通道，请在素材区重新上传（会自动铺白底）或改用白底图片");
+      throw new Error(
+        "首帧带透明背景：万相图生视频不支持 PNG 透明通道，请在素材区重新上传（会自动铺白底）或改用白底图片",
+      );
     }
     return `data:${mime};base64,${buf.toString("base64")}`;
   }
@@ -190,7 +253,10 @@ export class DashScopeProvider implements ProviderAdapter {
    *   但参考视频/音频官方只收公网 URL 或 oss:// 临时地址，不支持 base64。
    * - i2v：万相 2.x 图生视频，首帧走 input.img_url，宽高比跟随首帧所以不传 ratio。
    */
-  private videoBody(input: CreateTaskInput & { taskId: string }, entry: ModelRegistryEntry): unknown {
+  private videoBody(
+    input: CreateTaskInput & { taskId: string },
+    entry: ModelRegistryEntry,
+  ): unknown {
     if (entry.videoApi === "wan30") {
       const media = (input.refMedia ?? []).map((m) => {
         if (m.kind === "reference_video" || m.kind === "reference_audio") {
@@ -216,7 +282,10 @@ export class DashScopeProvider implements ProviderAdapter {
     if (!firstFrame) throw new Error(`${entry.name} 需要首帧图片`);
     return {
       model: providerModelFor(input.modelKey),
-      input: { prompt: input.prompt, img_url: this.toDataUri(firstFrame.url, { opaquePngOnly: true }) },
+      input: {
+        prompt: input.prompt,
+        img_url: this.toDataUri(firstFrame.url, { opaquePngOnly: true }),
+      },
       parameters: {
         resolution: input.params.size,
         duration: input.params.duration ?? entry.params.durations?.[0] ?? 5,
@@ -226,7 +295,10 @@ export class DashScopeProvider implements ProviderAdapter {
     };
   }
 
-  private async submitVideo(input: CreateTaskInput & { taskId: string }, entry: ModelRegistryEntry): Promise<ProviderRef> {
+  private async submitVideo(
+    input: CreateTaskInput & { taskId: string },
+    entry: ModelRegistryEntry,
+  ): Promise<ProviderRef> {
     if (!entry.videoApi) throw new Error(`${entry.name} 暂无视频调用协议`);
     const body = this.videoBody(input, entry);
     const { status, json } = await this.apiJsonWithRetry<SubmitResponse>(
@@ -238,10 +310,20 @@ export class DashScopeProvider implements ProviderAdapter {
     const remoteTaskId = json.output?.task_id;
     if (status !== 200 || !remoteTaskId) {
       throw new Error(
-        friendlyDashScopeError("submit", { status, code: json.code, message: json.message, modelName: entry.name }),
+        friendlyDashScopeError("submit", {
+          status,
+          code: json.code,
+          message: json.message,
+          modelName: entry.name,
+        }),
       );
     }
-    const payload: RefPayload = { taskId: input.taskId, remoteTaskId, kind: "video", modelKey: input.modelKey };
+    const payload: RefPayload = {
+      taskId: input.taskId,
+      remoteTaskId,
+      kind: "video",
+      modelKey: input.modelKey,
+    };
     return { provider: this.name, ref: JSON.stringify(payload) };
   }
 
@@ -264,7 +346,10 @@ export class DashScopeProvider implements ProviderAdapter {
     };
     const path = "/api/v1/services/aigc/multimodal-generation/generation";
     const failures: string[] = [];
-    const toRef = (payload: RefPayload): ProviderRef => ({ provider: this.name, ref: JSON.stringify(payload) });
+    const toRef = (payload: RefPayload): ProviderRef => ({
+      provider: this.name,
+      ref: JSON.stringify(payload),
+    });
     /** 同步调用并下载输出；失败记录阶段错误返回 null */
     const trySync = async (): Promise<RefPayload | null> => {
       const { status, json } = await this.apiJsonWithRetry<PollResponse>("POST", path, body, false);
@@ -291,11 +376,22 @@ export class DashScopeProvider implements ProviderAdapter {
     if (entry?.syncFirst) {
       const synced = await trySync();
       if (synced) return toRef(synced);
-      const { status, json } = await this.apiJsonWithRetry<SubmitResponse>("POST", path, body, true);
+      const { status, json } = await this.apiJsonWithRetry<SubmitResponse>(
+        "POST",
+        path,
+        body,
+        true,
+      );
       const remoteTaskId = json.output?.task_id;
-      if (status === 200 && remoteTaskId) return toRef({ taskId: input.taskId, remoteTaskId, modelKey: input.modelKey });
+      if (status === 200 && remoteTaskId)
+        return toRef({ taskId: input.taskId, remoteTaskId, modelKey: input.modelKey });
       failures.push(
-        friendlyDashScopeError("submit", { status, code: json.code, message: json.message, modelName: entry.name }),
+        friendlyDashScopeError("submit", {
+          status,
+          code: json.code,
+          message: json.message,
+          modelName: entry.name,
+        }),
       );
       throw new Error(failures.join("；"));
     }
@@ -307,16 +403,32 @@ export class DashScopeProvider implements ProviderAdapter {
     const asyncDenied = status !== 200 && /asynchronous/i.test(msg);
     if (!asyncDenied && (status !== 200 || !remoteTaskId)) {
       throw new Error(
-        friendlyDashScopeError("submit", { status, code: json.code, message: json.message, modelName: entry?.name }),
+        friendlyDashScopeError("submit", {
+          status,
+          code: json.code,
+          message: json.message,
+          modelName: entry?.name,
+        }),
       );
     }
     if (asyncDenied) {
-      failures.push(friendlyDashScopeError("submit", { status, code: json.code, message: json.message, modelName: entry?.name }));
+      failures.push(
+        friendlyDashScopeError("submit", {
+          status,
+          code: json.code,
+          message: json.message,
+          modelName: entry?.name,
+        }),
+      );
       const synced = await trySync();
       if (!synced) throw new Error(failures.join("；"));
       return toRef(synced);
     }
-    return toRef({ taskId: input.taskId, remoteTaskId: remoteTaskId as string, modelKey: input.modelKey });
+    return toRef({
+      taskId: input.taskId,
+      remoteTaskId: remoteTaskId as string,
+      modelKey: input.modelKey,
+    });
   }
 
   async poll(ref: ProviderRef): Promise<ProviderPollResult> {

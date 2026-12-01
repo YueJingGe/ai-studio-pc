@@ -11,7 +11,10 @@ export function installFetchMock() {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const method = (init?.method ?? "GET").toUpperCase();
     const json = (body: unknown, status = 200) =>
-      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
 
     if (method === "GET" && url.includes("/api/models")) return json({ models: [MOCK_MODEL] });
     if (method === "GET" && url.endsWith("/api/providers"))
@@ -26,7 +29,10 @@ export function installFetchMock() {
       const body = JSON.parse(String(init?.body ?? "{}")) as { prompt?: string };
       return json({ task: makeTask({ prompt: body.prompt ?? "" }) }, 202);
     }
-    return json({ code: "NOT_FOUND", message: `no route: ${method} ${url}`, requestId: "test" }, 404);
+    return json(
+      { code: "NOT_FOUND", message: `no route: ${method} ${url}`, requestId: "test" },
+      404,
+    );
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;

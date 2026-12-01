@@ -50,13 +50,18 @@ interface CapsShape {
  * 提交前校验：参数档位必须落在模型可选值内，素材位不得超出模型能力。
  * 前端已按能力收敛选项，这里兜底防止绕过界面直接打接口（真实通道会真扣费）。
  */
-export function validateTaskInput(model: TaskModelRow, input: CreateTaskInput, opts?: ValidateOptions): TaskInputIssue | null {
+export function validateTaskInput(
+  model: TaskModelRow,
+  input: CreateTaskInput,
+  opts?: ValidateOptions,
+): TaskInputIssue | null {
   const params = JSON.parse(model.paramsJson) as ParamsShape;
   const caps = JSON.parse(model.capabilitiesJson) as CapsShape;
   const media = input.refMedia ?? [];
 
   if (model.type !== "video") {
-    if (media.length > 0) return { code: "UNSUPPORTED_MEDIA", message: "图片模型不支持视频参考素材" };
+    if (media.length > 0)
+      return { code: "UNSUPPORTED_MEDIA", message: "图片模型不支持视频参考素材" };
     return null;
   }
 
@@ -67,7 +72,11 @@ export function validateTaskInput(model: TaskModelRow, input: CreateTaskInput, o
     return { code: "PARAM_NOT_SUPPORTED", message: `画面比例仅支持 ${params.ratios.join(" / ")}` };
   }
   const durations = params.durations ?? [];
-  if (durations.length > 0 && input.params.duration !== undefined && !durations.includes(input.params.duration)) {
+  if (
+    durations.length > 0 &&
+    input.params.duration !== undefined &&
+    !durations.includes(input.params.duration)
+  ) {
     return { code: "PARAM_NOT_SUPPORTED", message: `生成时长仅支持 ${durations.join(" / ")} 秒` };
   }
   const maxCount = params.maxCount ?? 1;
@@ -78,14 +87,28 @@ export function validateTaskInput(model: TaskModelRow, input: CreateTaskInput, o
   for (const kind of Object.keys(MEDIA_LIMITS) as RefMediaKind[]) {
     const n = media.filter((m) => m.kind === kind).length;
     if (n > MEDIA_LIMITS[kind]) {
-      return { code: "INVALID_MEDIA_COMBINATION", message: `${MEDIA_LABEL[kind]}最多 ${MEDIA_LIMITS[kind]} 个` };
+      return {
+        code: "INVALID_MEDIA_COMBINATION",
+        message: `${MEDIA_LABEL[kind]}最多 ${MEDIA_LIMITS[kind]} 个`,
+      };
     }
   }
-  if (!media.every((m) => m.url.startsWith("/static/") || m.url.startsWith("data:") || /^https?:\/\//i.test(m.url))) {
-    return { code: "INVALID_MEDIA_URL", message: "参考素材须为本地上传地址、data URI 或 http(s) 公网地址" };
+  if (
+    !media.every(
+      (m) =>
+        m.url.startsWith("/static/") || m.url.startsWith("data:") || /^https?:\/\//i.test(m.url),
+    )
+  ) {
+    return {
+      code: "INVALID_MEDIA_URL",
+      message: "参考素材须为本地上传地址、data URI 或 http(s) 公网地址",
+    };
   }
   if (opts?.requirePublicMediaUrls) {
-    const bad = media.find((m) => (m.kind === "reference_video" || m.kind === "reference_audio") && !isPublicMediaUrl(m.url));
+    const bad = media.find(
+      (m) =>
+        (m.kind === "reference_video" || m.kind === "reference_audio") && !isPublicMediaUrl(m.url),
+    );
     if (bad) {
       const label = bad.kind === "reference_video" ? "参考视频" : "参考音频";
       return {
@@ -97,7 +120,8 @@ export function validateTaskInput(model: TaskModelRow, input: CreateTaskInput, o
 
   // 首帧类模型（万相图生视频 2.x）：只吃 1 张首帧，宽度比跟随首帧
   if (caps.requiresInputs.includes("image")) {
-    if (media.length === 0) return { code: "MISSING_REQUIRED_INPUT", message: "该模型需要上传首帧图片" };
+    if (media.length === 0)
+      return { code: "MISSING_REQUIRED_INPUT", message: "该模型需要上传首帧图片" };
     if (media.some((m) => m.kind !== "first_frame")) {
       return { code: "UNSUPPORTED_MEDIA", message: "该模型仅支持首帧图片作为输入" };
     }

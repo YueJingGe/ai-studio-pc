@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { assertPublicMediaUrl, friendlyDashScopeError, isPublicMediaUrl } from "../src/providers/dashscopeErrors.js";
+import {
+  assertPublicMediaUrl,
+  friendlyDashScopeError,
+  isPublicMediaUrl,
+} from "../src/providers/dashscopeErrors.js";
 
 describe("百炼错误友好化", () => {
   it("未开通/无权限：点明模型名并引导开通", () => {
@@ -26,12 +30,18 @@ describe("百炼错误友好化", () => {
   });
 
   it("内容审核不通过", () => {
-    const msg = friendlyDashScopeError("submit", { code: "DataInspectionFailed", message: "Input data may contain inappropriate content" });
+    const msg = friendlyDashScopeError("submit", {
+      code: "DataInspectionFailed",
+      message: "Input data may contain inappropriate content",
+    });
     expect(msg).toContain("内容安全审核");
   });
 
   it("欠费/额度耗尽", () => {
-    const msg = friendlyDashScopeError("submit", { code: "Arrearage", message: "Access denied, please make sure your account is in good standing" });
+    const msg = friendlyDashScopeError("submit", {
+      code: "Arrearage",
+      message: "Access denied, please make sure your account is in good standing",
+    });
     expect(msg).toContain("欠费或免费额度已用完");
   });
 
@@ -45,18 +55,28 @@ describe("百炼错误友好化", () => {
   });
 
   it("官方下载图片失败：提示防盗链并引导本地上传", () => {
-    const msg = friendlyDashScopeError("poll", { code: "InvalidParameter", message: "download image failed" });
+    const msg = friendlyDashScopeError("poll", {
+      code: "InvalidParameter",
+      message: "download image failed",
+    });
     expect(msg).toContain("拒绝了百炼服务器的访问");
     expect(msg).toContain("下载到本地");
   });
 
   it("参数不合法", () => {
-    const msg = friendlyDashScopeError("submit", { status: 400, code: "InvalidParameter", message: "resolution invalid" });
+    const msg = friendlyDashScopeError("submit", {
+      status: 400,
+      code: "InvalidParameter",
+      message: "resolution invalid",
+    });
     expect(msg).toContain("不接受当前参数");
   });
 
   it("素材地址不可访问", () => {
-    const msg = friendlyDashScopeError("submit", { code: "InvalidURL", message: "url is not reachable" });
+    const msg = friendlyDashScopeError("submit", {
+      code: "InvalidURL",
+      message: "url is not reachable",
+    });
     expect(msg).toContain("素材地址无效或无法访问");
   });
 
@@ -83,8 +103,14 @@ describe("参考素材 URL 规则", () => {
   });
 
   it("本地文件抛中文提示并引导输入 URL", () => {
-    expect(() => assertPublicMediaUrl("reference_video", "/static/uploads/a.mp4")).toThrow(/参考视频需公网 URL/);
-    expect(() => assertPublicMediaUrl("reference_audio", "data:audio/mpeg;base64,AAA")).toThrow(/参考音频需公网 URL/);
-    expect(() => assertPublicMediaUrl("reference_video", "https://cdn.example.com/a.mp4")).not.toThrow();
+    expect(() => assertPublicMediaUrl("reference_video", "/static/uploads/a.mp4")).toThrow(
+      /参考视频需公网 URL/,
+    );
+    expect(() => assertPublicMediaUrl("reference_audio", "data:audio/mpeg;base64,AAA")).toThrow(
+      /参考音频需公网 URL/,
+    );
+    expect(() =>
+      assertPublicMediaUrl("reference_video", "https://cdn.example.com/a.mp4"),
+    ).not.toThrow();
   });
 });

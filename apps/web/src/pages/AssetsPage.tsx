@@ -60,7 +60,12 @@ export default function AssetsPage() {
               setFilter(key);
               setPreviewUrl(null);
             }}
-            className={clsx("rounded-lg px-3 py-1.5", filter === key ? "bg-[var(--panel-2)] text-white" : "text-zinc-400 hover:text-zinc-100")}
+            className={clsx(
+              "rounded-lg px-3 py-1.5",
+              filter === key
+                ? "bg-[var(--panel-2)] text-white"
+                : "text-zinc-400 hover:text-zinc-100",
+            )}
           >
             {label}
           </button>
@@ -75,7 +80,10 @@ export default function AssetsPage() {
               <h2 className="mb-3 text-base font-semibold text-zinc-100">{day}</h2>
               <div className="grid grid-cols-4 gap-4 xl:grid-cols-6">
                 {list.map((a) => (
-                  <div key={a.id} className="group relative overflow-hidden rounded-xl bg-[var(--panel)]">
+                  <div
+                    key={a.id}
+                    className="group relative overflow-hidden rounded-xl bg-[var(--panel)]"
+                  >
                     {a.type === "video" ? (
                       <video
                         src={a.url}
@@ -98,14 +106,26 @@ export default function AssetsPage() {
                         aria-label={`放大查看资产 ${a.id.slice(0, 8)}`}
                         className="block w-full cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
                       >
-                        <img src={a.url} alt={`资产 ${a.id.slice(0, 8)}`} loading="lazy" className="aspect-square w-full object-cover" />
+                        <img
+                          src={a.url}
+                          alt={`资产 ${a.id.slice(0, 8)}`}
+                          loading="lazy"
+                          className="aspect-square w-full object-cover"
+                        />
                       </button>
                     )}
                     <div className="absolute inset-x-2 bottom-2 translate-y-2 rounded-xl border border-[var(--line)] bg-[#1b1c1e]/95 p-1.5 opacity-0 shadow-2xl backdrop-blur transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100">
-                      <a href={a.url} download className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-zinc-200 hover:bg-[var(--panel-2)]">
+                      <a
+                        href={a.url}
+                        download
+                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-zinc-200 hover:bg-[var(--panel-2)]"
+                      >
                         <Download size={15} /> 下载
                       </a>
-                      <button onClick={() => setPendingDelete(a)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-red-400 hover:bg-red-500/10">
+                      <button
+                        onClick={() => setPendingDelete(a)}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-red-400 hover:bg-red-500/10"
+                      >
                         <Trash2 size={15} /> 删除
                       </button>
                     </div>
@@ -117,7 +137,9 @@ export default function AssetsPage() {
           <p className="py-4 text-center text-xs text-zinc-600">—— 没有更多数据了 ——</p>
         </div>
       )}
-      {previewUrl ? <ImageLightbox src={previewUrl} alt="资产图片" onClose={() => setPreviewUrl(null)} /> : null}
+      {previewUrl ? (
+        <ImageLightbox src={previewUrl} alt="资产图片" onClose={() => setPreviewUrl(null)} />
+      ) : null}
       {pendingDelete ? (
         <ConfirmDialog
           title="删除该资产？"

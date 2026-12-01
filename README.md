@@ -3,6 +3,7 @@
 AI 创作核心链路的最小 demo：模型路由 + 异步任务状态机 + 资产入库。
 
 ## Quickstart
+
 ```bash
 pnpm install
 cp apps/server/.env.example apps/server/.env   # 可选；PROVIDER 默认 mock，无需 key
@@ -13,17 +14,20 @@ pnpm e2e                                        # Playwright 全链路（mock pr
 ```
 
 ## 结构
+
 - apps/web：React19 + Vite8 + TanStack Query5 + Zustand5 + Tailwind4（暗色）
 - apps/server：Fastify5 + Drizzle/SQLite + Provider 适配器（mock/dashscope/comfyui 预留）
 - packages/contracts：zod 接口契约（单一事实源）
 
 ## 关键约定
+
 - key 私密性：仅 apps/server/.env（gitignore）；前端零接触；日志/cassette 脱敏
 - 轮询范式：TanStack Query refetchInterval 函数式动态间隔，终态自停
 - 测试先行：单测(TDD) → 集成(inject+cassette) → 组件(MSW) → E2E(Playwright)
-详见 docs/adr/。
+  详见 docs/adr/。
 
 ## M4 真实链路自测手册（key 由使用者自持，Codex 不调用）
+
 1. **配置**：`apps/server/.env`
    - `DASHSCOPE_API_KEY=sk-...`（百炼控制台 API-KEY，非 RAM AccessKey）
    - `PROVIDER=dashscope`（手动自测时）；`DASHSCOPE_IMAGE_MODEL=<控制台模型广场的模型ID>`（若报 `Model not exist`，把控制台里图片生成模型的 ID 填进来）

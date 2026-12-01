@@ -12,10 +12,16 @@ export function modelsRoute(app: FastifyInstance, db: Db): void {
     const hidden = provider && provider !== "mock" ? mockOnlyModelKeys() : new Set<string>();
     // 注册表是唯一事实源：DB 里遗留的旧行（如已下架的 mock 占位模型）不再下发
     const registryKeys = new Set(MODEL_REGISTRY.map((m) => m.modelKey));
-    const rows = db.select().from(models).all().filter((r) => registryKeys.has(r.modelKey) && !hidden.has(r.modelKey));
+    const rows = db
+      .select()
+      .from(models)
+      .all()
+      .filter((r) => registryKeys.has(r.modelKey) && !hidden.has(r.modelKey));
     const list = rows.map((r) => {
       const entry = MODEL_REGISTRY.find((m) => m.modelKey === r.modelKey);
-      const quotaRow = entry?.quota ? db.select().from(quotas).where(eq(quotas.modelKey, r.modelKey)).all()[0] : undefined;
+      const quotaRow = entry?.quota
+        ? db.select().from(quotas).where(eq(quotas.modelKey, r.modelKey)).all()[0]
+        : undefined;
       return ModelInfo.parse({
         modelKey: r.modelKey,
         name: r.name,
@@ -26,7 +32,11 @@ export function modelsRoute(app: FastifyInstance, db: Db): void {
         capabilities: JSON.parse(r.capabilitiesJson),
         params: JSON.parse(r.paramsJson),
         quota: entry?.quota
-          ? { remaining: quotaRow?.remaining ?? entry.quota.initialRemaining, total: entry.quota.total, expireAt: entry.quota.expireAt }
+          ? {
+              remaining: quotaRow?.remaining ?? entry.quota.initialRemaining,
+              total: entry.quota.total,
+              expireAt: entry.quota.expireAt,
+            }
           : undefined,
       });
     });

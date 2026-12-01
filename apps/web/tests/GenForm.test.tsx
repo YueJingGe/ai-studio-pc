@@ -14,11 +14,15 @@ describe("GenForm（组件测试 + MSW）", () => {
     const onCreated = vi.fn();
     wrap(<GenForm onCreated={onCreated} />);
 
-    await waitFor(() => expect(screen.getByText(/Qwen-Image-2.1-Pro/)).toBeTruthy(), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByText(/Qwen-Image-2.1-Pro/)).toBeTruthy(), {
+      timeout: 5000,
+    });
     const btn = screen.getByRole("button", { name: "立即生成" });
     expect(btn).toBeDisabled();
 
-    fireEvent.change(screen.getByPlaceholderText("输入你的要求，AI生成图片"), { target: { value: "一只猫" } });
+    fireEvent.change(screen.getByPlaceholderText("输入你的要求，AI生成图片"), {
+      target: { value: "一只猫" },
+    });
     expect(btn).not.toBeDisabled();
 
     fireEvent.click(btn);

@@ -25,7 +25,8 @@ async function main() {
     if (r.status === "succeeded") {
       console.log("[record] outputs:", r.outputs);
       const previewSrc = path.join(tmp, "cassette-fixed-task-0.png");
-      if (fs.existsSync(previewSrc)) fs.copyFileSync(previewSrc, path.join(env.CASSETTE_DIR, "preview.png"));
+      if (fs.existsSync(previewSrc))
+        fs.copyFileSync(previewSrc, path.join(env.CASSETTE_DIR, "preview.png"));
       break;
     }
     if (r.status === "failed") {
@@ -36,8 +37,16 @@ async function main() {
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   fs.mkdirSync(env.CASSETTE_DIR, { recursive: true });
-  fs.writeFileSync(path.join(env.CASSETTE_DIR, "meta.json"), JSON.stringify({ model: providerModelFor(CASSETTE_INPUT.modelKey) }, null, 2));
-  console.log("[record] cassette saved:", env.CASSETTE_DIR, "model:", providerModelFor(CASSETTE_INPUT.modelKey));
+  fs.writeFileSync(
+    path.join(env.CASSETTE_DIR, "meta.json"),
+    JSON.stringify({ model: providerModelFor(CASSETTE_INPUT.modelKey) }, null, 2),
+  );
+  console.log(
+    "[record] cassette saved:",
+    env.CASSETTE_DIR,
+    "model:",
+    providerModelFor(CASSETTE_INPUT.modelKey),
+  );
 }
 
 void main();

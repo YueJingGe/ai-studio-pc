@@ -12,7 +12,10 @@ const NAV = [
 export function Layout() {
   return (
     <div className="flex h-screen">
-      <nav aria-label="主导航" className="flex w-16 shrink-0 flex-col items-center gap-2 border-r border-[var(--line)] py-4">
+      <nav
+        aria-label="主导航"
+        className="flex w-16 shrink-0 flex-col items-center gap-2 border-r border-[var(--line)] py-4"
+      >
         <div className="mb-4 grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-pink-500 text-sm font-bold">
           AI
         </div>

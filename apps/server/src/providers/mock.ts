@@ -4,7 +4,11 @@ import type { ProviderAdapter, ProviderPollResult, ProviderRef } from "./base.js
 
 const MOCK_POOL = ["/static/mock/mock-1.svg", "/static/mock/mock-2.svg", "/static/mock/mock-3.svg"];
 /** 视频占位素材：3 秒内置短片，按比例覆盖竖屏/横屏/方形 */
-const VIDEO_POOL = ["/static/mock/mock-video-1.mp4", "/static/mock/mock-video-2.mp4", "/static/mock/mock-video-3.mp4"];
+const VIDEO_POOL = [
+  "/static/mock/mock-video-1.mp4",
+  "/static/mock/mock-video-2.mp4",
+  "/static/mock/mock-video-3.mp4",
+];
 
 interface MockState {
   startedAt: number;
@@ -26,7 +30,11 @@ export class MockProvider implements ProviderAdapter {
   async submit(input: CreateTaskInput & { taskId: string }): Promise<ProviderRef> {
     // 视频按注册表类型走 mp4 素材池，且单任务只产出一条（模型 maxCount 恒为 1）
     const video = MODEL_REGISTRY.find((m) => m.modelKey === input.modelKey)?.type === "video";
-    this.state.set(input.taskId, { startedAt: Date.now(), count: video ? 1 : input.params.count, video });
+    this.state.set(input.taskId, {
+      startedAt: Date.now(),
+      count: video ? 1 : input.params.count,
+      video,
+    });
     return { provider: this.name, ref: input.taskId };
   }
 
@@ -44,7 +52,8 @@ export class MockProvider implements ProviderAdapter {
     const s = this.state.get(ref.ref) ?? { startedAt: Date.now(), count: 1, video: false };
     const elapsed = Date.now() - s.startedAt;
     if (elapsed < 600) return { status: "pending" };
-    if (elapsed < 1800) return { status: "running", progress: Math.min(99, Math.round((elapsed - 600) / 12)) };
+    if (elapsed < 1800)
+      return { status: "running", progress: Math.min(99, Math.round((elapsed - 600) / 12)) };
     if (ref.ref.endsWith("-fail")) return { status: "failed", error: "mock induced failure" };
     const pool = s.video ? VIDEO_POOL : MOCK_POOL;
     const outputs: string[] = [];

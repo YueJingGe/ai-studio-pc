@@ -1,3 +1,11 @@
 node_modules/
 dist/
 coverage/
+# 包管理器生成的锁文件有自己的格式，格式化后 pnpm 每次安装都会改回去
+pnpm-lock.yaml
+# 运行期产物与录制夹具：不是源码，不在格式化范围
+apps/server/storage/
+apps/server/data/
+apps/server/cassettes/
+test-results/
+playwright-report/

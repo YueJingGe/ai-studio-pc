@@ -59,7 +59,7 @@ async function runOne(studio: Awaited<ReturnType<typeof seed>>, id: string, mode
       updatedAt: now,
     })
     .run();
-  await runTask({ ...studio, providers: new Map([['mock', instant]]) }, id, instant.name);
+  await runTask({ ...studio, providers: new Map([["mock", instant]]) }, id, instant.name);
   return studio.db.select().from(assets).where(eq(assets.taskId, id)).all();
 }
 

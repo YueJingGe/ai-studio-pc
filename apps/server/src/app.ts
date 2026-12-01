@@ -28,7 +28,10 @@ export async function buildApp(deps: AppDeps) {
         ? false
         : {
             level: "info",
-            transport: { target: "pino-pretty", options: { translateTime: "HH:MM:ss", ignore: "pid,hostname" } },
+            transport: {
+              target: "pino-pretty",
+              options: { translateTime: "HH:MM:ss", ignore: "pid,hostname" },
+            },
             // 日志脱敏：任何授权头不落日志
             redact: { paths: ["req.headers.authorization", "headers.authorization"], remove: true },
           },
@@ -57,14 +60,20 @@ export async function buildApp(deps: AppDeps) {
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
 
   fs.mkdirSync(path.join(deps.env.STORAGE_DIR, "uploads"), { recursive: true });
-  await app.register(staticPlugin, { prefix: "/static/", root: path.resolve(deps.env.STORAGE_DIR) });
+  await app.register(staticPlugin, {
+    prefix: "/static/",
+    root: path.resolve(deps.env.STORAGE_DIR),
+  });
   await app.register(staticPlugin, {
     prefix: "/static/mock/",
     root: path.resolve("./assets/mock"),
     decorateReply: false,
   });
 
-  app.get("/api/health", async () => ({ ok: true, providers: providerOptions(deps.env, deps.providers) }));
+  app.get("/api/health", async () => ({
+    ok: true,
+    providers: providerOptions(deps.env, deps.providers),
+  }));
   /** 前端 provider 下拉数据源：逻辑 key + 实例名 + 是否可用 */
   app.get("/api/providers", async () => ({ providers: providerOptions(deps.env, deps.providers) }));
   modelsRoute(app, deps.db);

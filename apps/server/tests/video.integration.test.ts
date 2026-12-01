@@ -37,7 +37,13 @@ describe("video task integration (mock provider)", () => {
       })
       .run();
 
-    const env = { PORT: 0, HOST: "127.0.0.1", PROVIDER: "mock", DATA_DIR: dir, STORAGE_DIR: path.join(dir, "storage") } as const;
+    const env = {
+      PORT: 0,
+      HOST: "127.0.0.1",
+      PROVIDER: "mock",
+      DATA_DIR: dir,
+      STORAGE_DIR: path.join(dir, "storage"),
+    } as const;
     const app = await buildApp({
       env: { ...env } as never,
       db,
@@ -57,7 +63,11 @@ describe("video task integration (mock provider)", () => {
       },
     });
     expect(created.statusCode).toBe(202);
-    const task = (created.json() as { task: { id: string; status: string; params: { duration?: number }; refMedia: unknown[] } }).task;
+    const task = (
+      created.json() as {
+        task: { id: string; status: string; params: { duration?: number }; refMedia: unknown[] };
+      }
+    ).task;
     expect(task.params.duration).toBe(5);
     expect(task.refMedia).toHaveLength(1);
 
@@ -69,13 +79,19 @@ describe("video task integration (mock provider)", () => {
     }
     expect(status).toBe("succeeded");
 
-    const detail = (await app.inject({ method: "GET", url: `/api/tasks/${task.id}` })).json() as { task: { outputs: string[] } };
+    const detail = (await app.inject({ method: "GET", url: `/api/tasks/${task.id}` })).json() as {
+      task: { outputs: string[] };
+    };
     expect(detail.task.outputs).toHaveLength(1);
     expect(detail.task.outputs[0]).toMatch(/\.mp4$/);
 
-    const videoAssets = (await app.inject({ method: "GET", url: "/api/assets?type=video" })).json() as { assets: unknown[] };
+    const videoAssets = (
+      await app.inject({ method: "GET", url: "/api/assets?type=video" })
+    ).json() as { assets: unknown[] };
     expect(videoAssets.assets).toHaveLength(1);
-    const imageAssets = (await app.inject({ method: "GET", url: "/api/assets?type=image" })).json() as { assets: unknown[] };
+    const imageAssets = (
+      await app.inject({ method: "GET", url: "/api/assets?type=image" })
+    ).json() as { assets: unknown[] };
     expect(imageAssets.assets).toHaveLength(0);
 
     // 仅素材输入（无 prompt）也允许提交：首帧生成的最小输入
@@ -108,7 +124,12 @@ describe("video task integration (mock provider)", () => {
         tag: null,
         price: 0,
         capabilitiesJson: JSON.stringify({ supportsPrompt: true, requiresInputs: ["image"] }),
-        paramsJson: JSON.stringify({ sizes: ["720P"], ratios: ["自适应"], maxCount: 1, durations: [5] }),
+        paramsJson: JSON.stringify({
+          sizes: ["720P"],
+          ratios: ["自适应"],
+          maxCount: 1,
+          durations: [5],
+        }),
       })
       .run();
     // 全能参考能力：首帧与参考素材互斥
@@ -121,11 +142,22 @@ describe("video task integration (mock provider)", () => {
         tag: null,
         price: 0,
         capabilitiesJson: JSON.stringify({ supportsPrompt: true, requiresInputs: [] }),
-        paramsJson: JSON.stringify({ sizes: ["720P"], ratios: ["自适应"], maxCount: 1, durations: [3, 5, 10, 15] }),
+        paramsJson: JSON.stringify({
+          sizes: ["720P"],
+          ratios: ["自适应"],
+          maxCount: 1,
+          durations: [3, 5, 10, 15],
+        }),
       })
       .run();
 
-    const env = { PORT: 0, HOST: "127.0.0.1", PROVIDER: "mock", DATA_DIR: dir, STORAGE_DIR: path.join(dir, "storage") } as const;
+    const env = {
+      PORT: 0,
+      HOST: "127.0.0.1",
+      PROVIDER: "mock",
+      DATA_DIR: dir,
+      STORAGE_DIR: path.join(dir, "storage"),
+    } as const;
     const app = await buildApp({
       env: { ...env } as never,
       db,
@@ -137,7 +169,11 @@ describe("video task integration (mock provider)", () => {
     const missingFrame = await app.inject({
       method: "POST",
       url: "/api/tasks",
-      payload: { modelKey: "wanx21-i2v-plus", prompt: "小猫跑", params: { size: "720P", ratio: "自适应", count: 1, duration: 5 } },
+      payload: {
+        modelKey: "wanx21-i2v-plus",
+        prompt: "小猫跑",
+        params: { size: "720P", ratio: "自适应", count: 1, duration: 5 },
+      },
     });
     expect(missingFrame.statusCode).toBe(400);
     expect((missingFrame.json() as { code: string }).code).toBe("MISSING_REQUIRED_INPUT");
@@ -187,7 +223,11 @@ describe("video task integration (mock provider)", () => {
     let status = "pending";
     for (let i = 0; i < 20 && status !== "succeeded" && status !== "failed"; i += 1) {
       await sleep(250);
-      status = ((await app.inject({ method: "GET", url: `/api/tasks/${taskId}` })).json() as { task: { status: string } }).task.status;
+      status = (
+        (await app.inject({ method: "GET", url: `/api/tasks/${taskId}` })).json() as {
+          task: { status: string };
+        }
+      ).task.status;
     }
     expect(status).toBe("succeeded");
 

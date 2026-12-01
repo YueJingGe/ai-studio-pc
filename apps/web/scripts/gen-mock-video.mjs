@@ -8,7 +8,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
-const OUT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../server/assets/mock");
+const OUT_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../server/assets/mock",
+);
 
 const SPECS = [
   { name: "mock-video-1", w: 720, h: 1280, hue: 258 },
@@ -21,7 +24,9 @@ const page = await browser.newPage();
 await page.setContent("<canvas id='c'></canvas>");
 
 const mime = await page.evaluate(() =>
-  ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m)),
+  ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((m) =>
+    MediaRecorder.isTypeSupported(m),
+  ),
 );
 if (!mime) throw new Error("当前 Chromium 不支持 MediaRecorder 录制视频");
 const ext = mime.startsWith("video/mp4") ? "mp4" : "webm";
@@ -80,7 +85,11 @@ for (const spec of SPECS) {
   );
   const file = path.join(OUT_DIR, `${spec.name}.${ext}`);
   fs.writeFileSync(file, Buffer.from(b64, "base64"));
-  console.log("[mock-video]", path.basename(file), `${Math.round(fs.statSync(file).size / 1024)}KB`);
+  console.log(
+    "[mock-video]",
+    path.basename(file),
+    `${Math.round(fs.statSync(file).size / 1024)}KB`,
+  );
 }
 
 await browser.close();
