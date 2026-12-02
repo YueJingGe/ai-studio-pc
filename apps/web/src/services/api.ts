@@ -2,10 +2,17 @@ import type {
   ApiErrorEnvelope,
   AssetView,
   CreateTaskInput,
+  CreateWorkflowInput,
   ModelInfo,
   ProviderKey,
   ProviderOption,
+  StartWorkflowRunInput,
   TaskView,
+  UpdateWorkflowInput,
+  WorkflowRunView,
+  WorkflowSummary,
+  WorkflowTemplate,
+  WorkflowView,
 } from "@ai-studio/contracts";
 
 const BASE = "/api";
@@ -57,5 +64,41 @@ export const api = {
       throw new Error(body?.message ?? `上传失败: ${res.status}`);
     }
     return (await res.json()) as { url: string };
+  },
+  workflows: {
+    list: () => request<{ workflows: WorkflowSummary[] }>("/workflows"),
+    templates: () => request<{ templates: WorkflowTemplate[] }>("/workflows/templates"),
+    create: (input: CreateWorkflowInput) =>
+      request<{ workflow: WorkflowView }>("/workflows", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    get: (id: string) =>
+      request<{ workflow: WorkflowView }>(`/workflows/${encodeURIComponent(id)}`),
+    update: (id: string, input: UpdateWorkflowInput) =>
+      request<{ workflow: WorkflowView }>(`/workflows/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    remove: (id: string) =>
+      request<{ ok: true }>(`/workflows/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    startRun: (id: string, input: StartWorkflowRunInput = {}) =>
+      request<{ run: WorkflowRunView }>(`/workflows/${encodeURIComponent(id)}/runs`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    runs: (id: string, limit = 20) =>
+      request<{ runs: WorkflowRunView[] }>(
+        `/workflows/${encodeURIComponent(id)}/runs?limit=${limit}`,
+      ),
+    run: (id: string, runId: string) =>
+      request<{ run: WorkflowRunView }>(
+        `/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`,
+      ),
+    cancelRun: (id: string, runId: string) =>
+      request<{ run: WorkflowRunView }>(
+        `/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/cancel`,
+        { method: "POST" },
+      ),
   },
 };

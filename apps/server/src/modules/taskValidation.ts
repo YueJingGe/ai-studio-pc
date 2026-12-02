@@ -118,14 +118,31 @@ export function validateTaskInput(
     }
   }
 
-  // 首帧类模型（万相图生视频 2.x）：只吃 1 张首帧，宽度比跟随首帧
-  if (caps.requiresInputs.includes("image")) {
+  // 首帧类模型（万相图生视频 2.x）：只吃 1 张首帧，宽度比跟随首帧。
+  // 判定必须「仅需要 image」：动作模仿类模型同时需要 video+image，走参考素材位而不是首帧。
+  const firstFrameOnly =
+    caps.requiresInputs.length > 0 && caps.requiresInputs.every((kind) => kind === "image");
+  if (firstFrameOnly) {
     if (media.length === 0)
       return { code: "MISSING_REQUIRED_INPUT", message: "该模型需要上传首帧图片" };
     if (media.some((m) => m.kind !== "first_frame")) {
       return { code: "UNSUPPORTED_MEDIA", message: "该模型仅支持首帧图片作为输入" };
     }
     return null;
+  }
+
+  // 多素材位模型的必需输入（如动作模仿：参考视频 + 人物图）
+  const requiredKinds: Record<string, RefMediaKind[]> = {
+    image: ["reference_image", "first_frame"],
+    video: ["reference_video"],
+    audio: ["reference_audio"],
+  };
+  for (const kind of caps.requiresInputs) {
+    const accepted = requiredKinds[kind] ?? [];
+    if (accepted.length > 0 && !media.some((m) => accepted.includes(m.kind))) {
+      const label = kind === "video" ? "参考视频" : kind === "audio" ? "参考音频" : "参考图";
+      return { code: "MISSING_REQUIRED_INPUT", message: `该模型需要连接${label}后运行` };
+    }
   }
 
   // 全能参考：首/尾帧与 reference_* 互斥（万相同请求混用会直接报错）

@@ -280,7 +280,16 @@ export function TaskCard({ task, model, onRegenerate, onEdit, onDelete, onCancel
         </div>
       ) : null}
 
-      {task.status === "succeeded" ? (
+      {task.status === "succeeded" && task.outputs.length === 0 ? (
+        <div
+          aria-label="产物已删除"
+          className="flex items-center gap-2 rounded-xl bg-[var(--panel-2)] px-4 py-3 text-sm text-zinc-500"
+        >
+          <Trash2 size={15} /> 产物已删除
+        </div>
+      ) : null}
+
+      {task.status === "succeeded" && task.outputs.length > 0 ? (
         <div className="flex flex-wrap gap-3">
           {task.outputs.map((u, i) =>
             isVideo ? (

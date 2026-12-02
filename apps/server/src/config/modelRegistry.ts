@@ -87,6 +87,27 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
     providerModel: "wan3.0-video",
     videoApi: "wan30",
   },
+  {
+    // 工作流「动作模仿」模板专用：参考视频 + 人物图片，不支持提示词。
+    // 真实网关无此模型，mockOnly 仅演示通道可用，避免误提交扣费/报 Model not exist。
+    modelKey: "pixverse-motion-mimic",
+    name: "PixVerse 动作模仿",
+    type: "video",
+    desc: "上传模仿视频与人物图片，生成同款动作视频（演示通道）",
+    tag: "动作模仿",
+    price: 0,
+    capabilities: { supportsPrompt: false, requiresInputs: ["video", "image"] },
+    params: {
+      sizes: ["720P", "1080P"],
+      ratios: ["自适应"],
+      maxCount: 1,
+      durations: [5, 10],
+      supportsAudio: false,
+    },
+    providerModel: "pixverse-motion-mimic",
+    videoApi: "wan30",
+    mockOnly: true,
+  },
   // 以下为真实可调用的万相图生视频模型（首帧必填）；额度只展示不扣减（本项目不做计费）
   {
     modelKey: "wan25-i2v-preview",

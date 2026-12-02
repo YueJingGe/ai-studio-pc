@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   credit INTEGER NOT NULL,
   error TEXT,
   provider_ref_json TEXT,
+  origin TEXT NOT NULL DEFAULT 'direct',
+  workflow_run_id TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -36,5 +38,33 @@ CREATE TABLE IF NOT EXISTS assets (
   task_id TEXT NOT NULL,
   model_key TEXT NOT NULL,
   created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workflows (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  graph_json TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workflow_runs (
+  id TEXT PRIMARY KEY,
+  workflow_id TEXT NOT NULL,
+  graph_json TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  status TEXT NOT NULL,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workflow_node_runs (
+  run_id TEXT NOT NULL,
+  node_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  task_id TEXT,
+  outputs_json TEXT NOT NULL DEFAULT '[]',
+  error TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (run_id, node_id)
 );
 `;

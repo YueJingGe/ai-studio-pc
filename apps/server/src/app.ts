@@ -11,6 +11,7 @@ import { assetsRoute } from "./modules/assets.route.js";
 import { modelsRoute } from "./modules/models.route.js";
 import { tasksRoute } from "./modules/tasks.route.js";
 import { uploadsRoute } from "./modules/uploads.route.js";
+import { workflowsRoute } from "./modules/workflows.route.js";
 import { providerOptions, type ProviderMap } from "./providers/registry.js";
 
 export interface AppDeps {
@@ -78,6 +79,7 @@ export async function buildApp(deps: AppDeps) {
   app.get("/api/providers", async () => ({ providers: providerOptions(deps.env, deps.providers) }));
   modelsRoute(app, deps.db);
   tasksRoute(app, { ...deps, storageDir: deps.env.STORAGE_DIR });
+  workflowsRoute(app, deps);
   assetsRoute(app, deps.db, deps.env.STORAGE_DIR, deps.persist);
   uploadsRoute(app, deps.env.STORAGE_DIR);
 

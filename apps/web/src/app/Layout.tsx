@@ -5,7 +5,7 @@ import clsx from "clsx";
 const NAV = [
   { to: "/", label: "首页", icon: Home, end: true },
   { to: "/gen", label: "AI生成", icon: Sparkles, end: false },
-  { to: "/workflow", label: "工作流", icon: Waypoints, end: false },
+  { to: "/workflow/new", label: "工作流", icon: Waypoints, end: false },
   { to: "/assets", label: "资产", icon: FolderOpen, end: false },
 ];
 

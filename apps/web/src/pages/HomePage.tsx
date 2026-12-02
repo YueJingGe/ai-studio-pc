@@ -21,7 +21,7 @@ const ENTRIES: Entry[] = [
     ready: true,
   },
   {
-    to: "/workflow",
+    to: "/workflow/new",
     title: "工作流",
     desc: "节点编排画布：DAG 连线校验与拓扑执行（P3 里程碑）",
     cta: "节点编排",

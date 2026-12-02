@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { TERMINAL_STATUSES, type TaskView } from "@ai-studio/contracts";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { toastError, toastSuccess } from "../../components/Toaster";
 import clsx from "clsx";
 import { EmptyState } from "../../components/EmptyState";
 import { backoffInterval } from "../../hooks/useTaskQuery";
@@ -60,7 +61,13 @@ export function ResultsArea({
   const tasks = (data?.tasks ?? []).filter((t) => (filter === "all" ? true : typeOf(t) === filter));
 
   async function removeTask(task: TaskView) {
-    await api.deleteTask(task.id);
+    try {
+      await api.deleteTask(task.id);
+    } catch {
+      toastError("删除任务失败，请稍后重试");
+      return;
+    }
+    toastSuccess("删除成功");
     await queryClient.invalidateQueries({ queryKey: ["tasks"] });
     await queryClient.invalidateQueries({ queryKey: ["assets"] });
   }

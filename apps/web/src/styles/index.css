@@ -14,3 +14,56 @@ body {
   color: #f4f4f5;
   font-family: "PingFang SC", "Helvetica Neue", Arial, sans-serif;
 }
+
+/* ---------------- 工作流画布 ---------------- */
+
+.react-flow {
+  --xy-background-color: #0e0e0f;
+  --xy-edge-stroke-default: #4b4b52;
+  --xy-edge-stroke-selected-default: #d97757;
+}
+
+.react-flow__attribution {
+  display: none;
+}
+
+/* 只有 hover / 选中才露出的连接点；颜色与选中描边一致 */
+.react-flow__handle.wf-handle {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #0e0e0f;
+  border-radius: 9999px;
+  background: #d97757;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.react-flow__node:hover .react-flow__handle.wf-handle,
+.react-flow__node.selected .react-flow__handle.wf-handle {
+  opacity: 1;
+}
+
+.react-flow__handle.wf-handle.wf-handle-left {
+  left: -9px;
+}
+
+.react-flow__handle.wf-handle.wf-handle-right {
+  right: -9px;
+}
+
+/* 连线中点的「+」插入按钮 */
+.wf-edge-plus {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  border: 1px solid #3a3b3f;
+  background: #1b1b1d;
+  color: #d4d4d8;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.react-flow__edge:hover .wf-edge-plus,
+.wf-edge-plus[data-open="true"] {
+  opacity: 1;
+}

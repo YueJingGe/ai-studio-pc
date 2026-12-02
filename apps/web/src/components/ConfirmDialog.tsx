@@ -1,11 +1,14 @@
 export function ConfirmDialog({
   title,
   description,
+  confirmText = "确认删除",
   onConfirm,
   onCancel,
 }: {
   title: string;
   description: string;
+  /** 确认按钮文案（默认用于删除场景） */
+  confirmText?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -30,7 +33,7 @@ export function ConfirmDialog({
             onClick={onConfirm}
             className="rounded-lg bg-red-500/90 px-3 py-1.5 text-sm text-white hover:bg-red-500"
           >
-            确认删除
+            {confirmText}
           </button>
         </div>
       </div>
