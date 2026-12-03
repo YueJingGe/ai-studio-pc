@@ -25,6 +25,41 @@ export function installFetchMock() {
         ],
       });
     if (method === "GET" && url.includes("/api/tasks")) return json({ tasks: [] });
+    if (method === "GET" && url.includes("/api/assets"))
+      return json({
+        assets: [
+          {
+            id: "asset-image",
+            type: "image",
+            url: "/static/mock/mock-1.svg",
+            taskId: "t1",
+            modelKey: "qwen-image-2.1-pro",
+            createdAt: 1,
+            origin: "direct",
+            usedBy: [],
+          },
+          {
+            id: "asset-audio",
+            type: "audio",
+            url: "/static/mock/mock-audio.mp3",
+            taskId: "t2",
+            modelKey: "music-gen",
+            createdAt: 2,
+            origin: "direct",
+            usedBy: [],
+          },
+          {
+            id: "asset-video",
+            type: "video",
+            url: "/static/mock/mock-video-1.mp4",
+            taskId: "t3",
+            modelKey: "wan30-mock",
+            createdAt: 3,
+            origin: "direct",
+            usedBy: [],
+          },
+        ],
+      });
     if (method === "POST" && url.endsWith("/api/tasks")) {
       const body = JSON.parse(String(init?.body ?? "{}")) as { prompt?: string };
       return json({ task: makeTask({ prompt: body.prompt ?? "" }) }, 202);

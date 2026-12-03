@@ -2,6 +2,8 @@ import { ChevronDown, Download } from "lucide-react";
 import clsx from "clsx";
 import type { ImageBlockParams, ModelInfo, VideoBlockParams } from "@ai-studio/contracts";
 import { Menu } from "../../../components/Menu";
+import { ModelMenu } from "./ModelMenu";
+import { downloadAll } from "./downloadAll";
 
 type BlockParams = ImageBlockParams | VideoBlockParams;
 
@@ -47,7 +49,10 @@ export interface ParamBarProps {
   params: BlockParams;
   models: ModelInfo[];
   disabled?: boolean;
-  downloadUrl?: string | null;
+  /** 已发布只读：模型与参数只做展示，下载仍可用 */
+  readOnly?: boolean;
+  /** 产物地址：一张时是下载链接，多张时一次点击逐张下载全部 */
+  downloadUrls?: string[];
   onChangeModel: (modelKey: string) => void;
   onChangeParams: (patch: Partial<VideoBlockParams>) => void;
 }
@@ -62,7 +67,8 @@ export function ParamBar({
   params,
   models,
   disabled,
-  downloadUrl,
+  readOnly,
+  downloadUrls,
   onChangeModel,
   onChangeParams,
 }: ParamBarProps) {
@@ -75,6 +81,7 @@ export function ParamBar({
   const durations = kind === "video" ? (model?.params.durations ?? []) : [];
   const supportsAudio = kind === "video" ? (model?.params.supportsAudio ?? false) : false;
   const duration = kind === "video" ? ((params as VideoBlockParams).duration ?? 5) : 0;
+  const urls = (downloadUrls ?? []).filter((url): url is string => Boolean(url));
 
   return (
     <div
@@ -84,22 +91,36 @@ export function ParamBar({
         disabled && "pointer-events-none opacity-60",
       )}
     >
-      <Menu
-        width={200}
-        value={modelKey}
-        items={candidates.map((m) => ({ key: m.modelKey, label: m.name }))}
-        onSelect={onChangeModel}
-        trigger={() => (
-          <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[13px] font-medium text-white hover:bg-white/10">
-            {model?.name ?? modelKey}
-            <ChevronDown size={13} className="shrink-0 text-zinc-400" />
-          </span>
-        )}
-      />
+      {/* 模型下拉与 AI 生成页保持一致（瓦片 / 标签 / 描述 / 额度），紧凑尺寸适配参数条 */}
+      {readOnly ? (
+        <span className="flex shrink-0 items-center whitespace-nowrap px-1.5 py-1 text-[13px] font-medium text-white">
+          {model?.name ?? modelKey}
+        </span>
+      ) : (
+        <ModelMenu
+          models={candidates}
+          value={modelKey}
+          onSelect={onChangeModel}
+          trigger={(open) => (
+            <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[13px] font-medium text-white hover:bg-white/10">
+              {model?.name ?? modelKey}
+              <ChevronDown
+                size={13}
+                className={clsx(
+                  "shrink-0 text-zinc-400 transition-transform",
+                  open && "rotate-180",
+                )}
+              />
+            </span>
+          )}
+        />
+      )}
 
       <span className="mx-0.5 h-4 w-px shrink-0 bg-[#3a3b3f]" />
 
-      {sizes.length > 1 ? (
+      {readOnly || sizes.length === 1 ? (
+        <span className="shrink-0 whitespace-nowrap px-1.5 text-[12px] text-zinc-300">{size}</span>
+      ) : (
         <Menu
           value={size}
           items={sizes.map((s) => ({ key: s, label: s }))}
@@ -111,11 +132,11 @@ export function ParamBar({
             </ChipLabel>
           )}
         />
-      ) : (
-        <span className="shrink-0 whitespace-nowrap px-1.5 text-[12px] text-zinc-300">{size}</span>
       )}
 
-      {ratios.length > 1 ? (
+      {readOnly || ratios.length === 1 ? (
+        <span className="shrink-0 whitespace-nowrap px-1.5 text-[12px] text-zinc-400">{ratio}</span>
+      ) : (
         <Menu
           value={ratio}
           items={ratios.map((r) => ({ key: r, label: r }))}
@@ -127,11 +148,15 @@ export function ParamBar({
             </ChipLabel>
           )}
         />
-      ) : (
-        <span className="shrink-0 whitespace-nowrap px-1.5 text-[12px] text-zinc-400">{ratio}</span>
       )}
 
-      {durations.length > 1 ? (
+      {readOnly ? (
+        durations.length > 0 ? (
+          <span className="shrink-0 whitespace-nowrap px-1.5 text-[12px] text-zinc-400">
+            {duration}s
+          </span>
+        ) : null
+      ) : durations.length > 1 ? (
         <Menu
           value={String(duration)}
           items={durations.map((d) => ({ key: String(d), label: `${d}s` }))}
@@ -150,12 +175,8 @@ export function ParamBar({
       ) : null}
 
       {supportsAudio ? (
-        <Chip
-          title="输出音频"
-          active={Boolean((params as VideoBlockParams).audio)}
-          onClick={() => onChangeParams({ audio: !Boolean((params as VideoBlockParams).audio) })}
-        >
-          <span className="flex items-center gap-1">
+        readOnly ? (
+          <span className="flex shrink-0 items-center gap-1 px-1.5 py-1 text-[12px] text-zinc-300">
             <span
               className={clsx(
                 "grid h-3.5 w-3.5 place-items-center rounded-full border text-[8px]",
@@ -168,15 +189,45 @@ export function ParamBar({
             </span>
             音频
           </span>
-        </Chip>
+        ) : (
+          <Chip
+            title="输出音频"
+            active={Boolean((params as VideoBlockParams).audio)}
+            onClick={() => onChangeParams({ audio: !Boolean((params as VideoBlockParams).audio) })}
+          >
+            <span className="flex items-center gap-1">
+              <span
+                className={clsx(
+                  "grid h-3.5 w-3.5 place-items-center rounded-full border text-[8px]",
+                  (params as VideoBlockParams).audio
+                    ? "border-[#d97757] bg-[#d97757] text-black"
+                    : "border-zinc-500 text-transparent",
+                )}
+              >
+                ♪
+              </span>
+              音频
+            </span>
+          </Chip>
+        )
       ) : null}
 
       <span className="flex-1" />
 
-      {/* 下载固定在参数条右端：无产物时置灰占位，避免图标忽隐忽现 */}
-      {downloadUrl ? (
+      {/* 下载固定在参数条右端：无产物时置灰占位，避免图标忽隐忽现；多张产物一次下载全部 */}
+      {urls.length > 1 ? (
+        <button
+          type="button"
+          onClick={() => downloadAll(urls)}
+          title={`下载全部 ${urls.length} 项产物`}
+          aria-label={`下载全部 ${urls.length} 项产物`}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-white/10 hover:text-white"
+        >
+          <Download size={14} />
+        </button>
+      ) : urls.length === 1 ? (
         <a
-          href={downloadUrl}
+          href={urls[0]}
           download
           title="下载产物"
           className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-white/10 hover:text-white"

@@ -7,7 +7,10 @@ import type {
 } from "@ai-studio/contracts";
 import type { Db } from "../../db/client.js";
 import { models } from "../../db/schema.js";
-import { MODEL_REGISTRY } from "../../config/modelRegistry.js";
+import { MODEL_REGISTRY, mockOnlyModelKeys } from "../../config/modelRegistry.js";
+
+/** mock 演示专用模型：真实通道不存在，运行前直接拦下，避免前面的节点先扣额度 */
+const MOCK_ONLY_MODELS = mockOnlyModelKeys();
 
 /** 图校验与执行所需的模型信息（DB 行为准，缺失回退注册表） */
 export interface WorkflowModel {
@@ -35,6 +38,11 @@ export function isGeneratingNode(node: WorkflowNode): node is WorkflowNode & {
   data: Extract<WorkflowBlockData, { kind: "image" | "video" }>;
 } {
   return node.data.kind === "image" || node.data.kind === "video";
+}
+
+/** 生成块的手工产物（「替换 → 图片上传 / 从资产选择」直接指定），空数组表示没有 */
+export function manualOutputsOf(node: WorkflowNode): string[] {
+  return isGeneratingNode(node) ? (node.data.manualOutputs ?? []) : [];
 }
 
 /** 模型解析：seed 后的 DB 行优先，未入库时用注册表兜底（校验失败仍会被任务接口拦下） */
@@ -154,17 +162,33 @@ export function validateWorkflowStructure(graph: WorkflowGraph): GraphIssue | nu
 /**
  * 图校验：结构（顶点/环）、模型与参数档位、必需输入是否由上游满足。
  * forRun=true 时额外要求至少一个生成节点（发布/运行前置条件）。
+ * provider 为实际执行通道：非 mock 时提前拦截演示专用模型与演示素材，
+ * 避免跑到一半才失败（前面节点已经消耗真实额度）。
  */
 export function validateWorkflowGraph(
   db: Db,
   graph: WorkflowGraph,
-  opts: { forRun?: boolean } = {},
+  opts: { forRun?: boolean; provider?: string } = {},
 ): GraphIssue | null {
   if (opts.forRun && graph.nodes.length === 0) {
     return { code: "EMPTY_GRAPH", message: "画布还没有节点，先添加一个节点块" };
   }
   const structure = validateWorkflowStructure(graph);
   if (structure) return structure;
+
+  const realProvider = opts.provider !== undefined && opts.provider !== "mock";
+  if (realProvider) {
+    // 模板预置素材来自 ./assets/mock，真实通道读不到（且多为 svg 无法转 data uri）
+    for (const node of graph.nodes) {
+      if (node.data.kind === "upload" && node.data.url.startsWith("/static/mock/")) {
+        return {
+          code: "DEMO_ASSET",
+          message: `画布还在使用演示${node.data.mediaKind === "video" ? "视频" : "图片"}，真实通道请上传自己的素材`,
+          nodeId: node.id,
+        };
+      }
+    }
+  }
 
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const incoming = new Map<string, WorkflowNode[]>();
@@ -190,6 +214,13 @@ export function validateWorkflowGraph(
       return {
         code: "MODEL_TYPE_MISMATCH",
         message: `${model.name} 不能用于${data.kind === "image" ? "图片" : "视频"}块`,
+        nodeId: node.id,
+      };
+    }
+    if (realProvider && MOCK_ONLY_MODELS.has(data.modelKey)) {
+      return {
+        code: "MODEL_UNAVAILABLE",
+        message: `${model.name} 仅支持演示（Mock）通道，真实通道请换用万相模型`,
         nodeId: node.id,
       };
     }
@@ -292,10 +323,11 @@ export function resolveNodeInputs(
       continue;
     }
     // 素材节点即使未记录产物，也直接以其 url 作为输出（容错：单独运行下游/回放旧图）
+    // 生成节点没有本地产物时回退到手工产物（替换过的产物要能喂给下游）
     const outputs =
       source.data.kind === "upload"
         ? (outputsByNode.get(source.id) ?? [source.data.url])
-        : (outputsByNode.get(source.id) ?? []);
+        : (outputsByNode.get(source.id) ?? manualOutputsOf(source));
     for (const url of outputs) {
       const kind = upstreamKindOf(source);
       if (kind === "image") imageUrls.push(url);

@@ -84,10 +84,13 @@ describe("workflow graph 拓扑与结构", () => {
     expect(cyclic).toBe(false);
     expect(order.map((n) => n.id)).toEqual(["a", "b", "c"]);
 
-    const cyclicGraph = graph([imageNode("x"), imageNode("y")], [
-      ["x", "y"],
-      ["y", "x"],
-    ]);
+    const cyclicGraph = graph(
+      [imageNode("x"), imageNode("y")],
+      [
+        ["x", "y"],
+        ["y", "x"],
+      ],
+    );
     expect(topoSort(cyclicGraph).cyclic).toBe(true);
     expect(validateWorkflowStructure(cyclicGraph)?.code).toBe("CYCLIC_GRAPH");
   });
@@ -155,9 +158,32 @@ describe("workflow 输入映射", () => {
     ]);
   });
 
+  it("上游生成块替换过产物时，手工产物优先喂给下游", () => {
+    const replaced: WorkflowNode = {
+      id: "gen",
+      position: { x: 0, y: 0 },
+      data: {
+        kind: "image",
+        prompt: "猫",
+        modelKey: "qwen-image-2.1-pro",
+        params: { size: "1K", ratio: "1:1", count: 1 },
+        manualOutputs: ["/static/manual.png"],
+      },
+    };
+    const g = graph([replaced, imageNode("out")], [["gen", "out"]]);
+    // 本轮 run 未记录上游产物时回退到 data.manualOutputs
+    const resolved = resolveNodeInputs(db, g.nodes[1] as WorkflowNode, g, new Map());
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) return;
+    expect(resolved.inputs.refImages).toEqual(["/static/manual.png"]);
+  });
+
   it("首帧模型：图片落到 first_frame，多张报错", () => {
     const one = graph(
-      [upload("i", "image", "/static/mock/mock-2.svg"), videoNode("out", "wan25-i2v-preview", { size: "720P", ratio: "自适应", duration: 5 })],
+      [
+        upload("i", "image", "/static/mock/mock-2.svg"),
+        videoNode("out", "wan25-i2v-preview", { size: "720P", ratio: "自适应", duration: 5 }),
+      ],
       [["i", "out"]],
     );
     const okResolved = resolveNodeInputs(db, one.nodes[1] as WorkflowNode, one, new Map());
@@ -188,7 +214,10 @@ describe("workflow 输入映射", () => {
 describe("workflow 图校验", () => {
   it("动作模仿缺输入时给出截图同款提示", () => {
     const g = graph(
-      [upload("v", "video", "/v.mp4"), videoNode("out", "pixverse-motion-mimic", { size: "720P", ratio: "自适应", duration: 5 })],
+      [
+        upload("v", "video", "/v.mp4"),
+        videoNode("out", "pixverse-motion-mimic", { size: "720P", ratio: "自适应", duration: 5 }),
+      ],
       [["v", "out"]],
     );
     const issue = validateWorkflowGraph(db, g, { forRun: true });
@@ -197,7 +226,10 @@ describe("workflow 图校验", () => {
   });
 
   it("模型缺失/类型不匹配/参数越档", () => {
-    const missing = graph([videoNode("out", "ghost-model", { size: "720P", ratio: "自适应", duration: 5 })], []);
+    const missing = graph(
+      [videoNode("out", "ghost-model", { size: "720P", ratio: "自适应", duration: 5 })],
+      [],
+    );
     expect(validateWorkflowGraph(db, missing)?.code).toBe("MODEL_NOT_FOUND");
 
     const mismatch = graph(
@@ -207,7 +239,10 @@ describe("workflow 图校验", () => {
     expect(validateWorkflowGraph(db, mismatch)?.code).toBe("MODEL_TYPE_MISMATCH");
 
     const badParam = graph(
-      [upload("i", "image", "/i.svg"), videoNode("out", "wan25-i2v-preview", { size: "4K", ratio: "自适应", duration: 5 })],
+      [
+        upload("i", "image", "/i.svg"),
+        videoNode("out", "wan25-i2v-preview", { size: "4K", ratio: "自适应", duration: 5 }),
+      ],
       [["i", "out"]],
     );
     expect(validateWorkflowGraph(db, badParam)?.code).toBe("PARAM_NOT_SUPPORTED");
@@ -220,5 +255,38 @@ describe("workflow 图校验", () => {
 
     const onlyText = graph([text("t", "hi")], []);
     expect(validateWorkflowGraph(db, onlyText, { forRun: true })?.code).toBe("NO_GENERATING_NODE");
+  });
+
+  it("真实通道提前拦截 mock 专用模型与演示素材", () => {
+    const mimic = graph(
+      [
+        upload("v", "video", "/v.mp4"),
+        upload("i", "image", "/i.png"),
+        videoNode("out", "pixverse-motion-mimic", { size: "720P", ratio: "自适应", duration: 5 }),
+      ],
+      [
+        ["v", "out"],
+        ["i", "out"],
+      ],
+    );
+    expect(validateWorkflowGraph(db, mimic, { forRun: true })).toBeNull();
+    const mocked = validateWorkflowGraph(db, mimic, { forRun: true, provider: "dashscope" });
+    expect(mocked?.code).toBe("MODEL_UNAVAILABLE");
+    expect(mocked?.nodeId).toBe("out");
+
+    const demoAsset = graph(
+      [
+        upload("i", "image", "/static/mock/mock-1.svg"),
+        videoNode("out", "wan25-i2v-preview", { size: "720P", ratio: "自适应", duration: 5 }),
+      ],
+      [["i", "out"]],
+    );
+    expect(validateWorkflowGraph(db, demoAsset, { forRun: true, provider: "mock" })).toBeNull();
+    const demoBlocked = validateWorkflowGraph(db, demoAsset, {
+      forRun: true,
+      provider: "dashscope",
+    });
+    expect(demoBlocked?.code).toBe("DEMO_ASSET");
+    expect(demoBlocked?.nodeId).toBe("i");
   });
 });

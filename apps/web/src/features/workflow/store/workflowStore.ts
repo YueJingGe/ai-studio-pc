@@ -3,9 +3,9 @@ import {
   addEdge,
   type Connection,
   type Edge,
-  type EdgeChangeset,
+  EdgeChangeset,
+  NodeChangeset,
   type Node,
-  type NodeChangeset,
 } from "@xyflow/react";
 import type {
   ModelInfo,
@@ -93,6 +93,8 @@ interface WorkflowState {
   saveError: string | null;
   run: WorkflowRunView | null;
   runError: string | null;
+  /** 产物替换的中间态：节点 id → 本地上传百分比（无键 = 空闲） */
+  outputProgress: Record<string, number>;
   /** 每次整图替换（载入/模板/回放）自增，画布据此 fitView */
   fitSignal: number;
   load: (view: WorkflowView) => void;
@@ -119,8 +121,15 @@ interface WorkflowState {
   replaceGraph: (graph: WorkflowGraph) => void;
   setRun: (run: WorkflowRunView | null) => void;
   setRunError: (message: string | null) => void;
+  /** 写入/清除某节点的上传进度（null 清除）；不参与 dirty */
+  setOutputProgress: (nodeId: string, percent: number | null) => void;
   setName: (name: string) => void;
   setStatus: (status: WorkflowStatus) => void;
+}
+
+/** 已发布即只读：画布与节点内的写操作统一用这一个判定 */
+function isLocked(state: Pick<WorkflowState, "workflow">): boolean {
+  return state.workflow?.status === "published";
 }
 
 export const useWorkflowStore = create<WorkflowState>((set, get) => ({
@@ -133,6 +142,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   saveError: null,
   run: null,
   runError: null,
+  outputProgress: {},
   fitSignal: 0,
 
   load: (view) => {
@@ -146,6 +156,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       saveError: null,
       run: null,
       runError: null,
+      outputProgress: {},
       fitSignal: state.fitSignal + 1,
     }));
   },
@@ -168,6 +179,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         saveError: null,
         run: null,
         runError: null,
+        outputProgress: {},
         fitSignal: state.fitSignal + 1,
       };
     }),
@@ -181,6 +193,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       saveError: null,
       run: null,
       runError: null,
+      outputProgress: {},
     }),
   setModels: (models) => set({ models }),
   markDirty: () => set({ dirty: true, saveState: "dirty" }),
@@ -197,20 +210,30 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   onNodesChange: (changes) => {
     // v13 用 Changeset 批量描述变更：toArray 判脏，applyTo 得到新数组
     const list = changes.toArray();
-    const next = changes.applyTo(get().nodes);
+    // 已发布只读：只保留选中/尺寸变更（展示需要），移动、删除等编辑变更直接丢弃
+    const allowed = isLocked(get())
+      ? list.filter((c) => c.type === "select" || c.type === "dimensions")
+      : list;
+    if (allowed.length === 0) return;
+    const applied = allowed === list ? changes : new NodeChangeset<BlockNode>(allowed);
+    const next = applied.applyTo(get().nodes);
     const ids = new Set(next.map((n) => n.id));
     // 删除节点时清理孤儿连线（受控模式下边不会自动删除）
     const edges = get().edges.filter((e) => ids.has(e.source) && ids.has(e.target));
-    const touched = list.some((c) => c.type !== "select" && c.type !== "dimensions");
+    const touched = allowed.some((c) => c.type !== "select" && c.type !== "dimensions");
     set({ nodes: next, edges, ...(touched ? { dirty: true, saveState: "dirty" as const } : {}) });
   },
   onEdgesChange: (changes) => {
     const list = changes.toArray();
-    const edges = changes.applyTo(get().edges) as Edge[];
-    const touched = list.some((c) => c.type !== "select");
+    const allowed = isLocked(get()) ? list.filter((c) => c.type === "select") : list;
+    if (allowed.length === 0) return;
+    const applied = allowed === list ? changes : new EdgeChangeset(allowed);
+    const edges = applied.applyTo(get().edges) as Edge[];
+    const touched = allowed.some((c) => c.type !== "select");
     set({ edges, ...(touched ? { dirty: true, saveState: "dirty" as const } : {}) });
   },
   connect: (connection) => {
+    if (isLocked(get())) return;
     if (!connection.source || !connection.target) return;
     if (connection.source === connection.target) return;
     const exists = get().edges.some(
@@ -221,6 +244,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     set({ edges: addEdge(edge, get().edges), dirty: true, saveState: "dirty" });
   },
   addNode: (kind, position, data) => {
+    if (isLocked(get())) return "";
     const id = `node-${crypto.randomUUID()}`;
     const node: BlockNode = {
       id,
@@ -231,26 +255,33 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     set({ nodes: [...get().nodes, node], dirty: true, saveState: "dirty" });
     return id;
   },
-  updateData: (id, updater) =>
+  updateData: (id, updater) => {
+    if (isLocked(get())) return;
     set({
       nodes: get().nodes.map((n) => (n.id === id ? { ...n, data: updater(n.data) } : n)),
       dirty: true,
       saveState: "dirty",
-    }),
-  removeNode: (id) =>
+    });
+  },
+  removeNode: (id) => {
+    if (isLocked(get())) return;
     set({
       nodes: get().nodes.filter((n) => n.id !== id),
       edges: get().edges.filter((e) => e.source !== id && e.target !== id),
       dirty: true,
       saveState: "dirty",
-    }),
-  removeEdge: (id) =>
+    });
+  },
+  removeEdge: (id) => {
+    if (isLocked(get())) return;
     set({
       edges: get().edges.filter((e) => e.id !== id),
       dirty: true,
       saveState: "dirty",
-    }),
+    });
+  },
   replaceGraph: (graph) => {
+    if (isLocked(get())) return;
     const canvas = graphToCanvas(graph);
     set((state) => ({
       nodes: canvas.nodes,
@@ -262,6 +293,13 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   },
   setRun: (run) => set({ run }),
   setRunError: (message) => set({ runError: message }),
+  setOutputProgress: (nodeId, percent) =>
+    set((state) => {
+      const next = { ...state.outputProgress };
+      if (percent === null) delete next[nodeId];
+      else next[nodeId] = percent;
+      return { outputProgress: next };
+    }),
   setName: (name) =>
     set((state) => ({
       workflow: state.workflow ? { ...state.workflow, name } : null,
@@ -275,3 +313,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       saveState: "dirty",
     })),
 }));
+
+/** 工作流是否只读：已发布版本不允许修改画布，需先取消发布 */
+export function useWorkflowReadOnly(): boolean {
+  return useWorkflowStore((s) => s.workflow?.status === "published");
+}

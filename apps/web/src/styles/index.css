@@ -51,6 +51,20 @@ body {
   right: -9px;
 }
 
+/* 无真实百分比时的行进进度条（任务状态驱动） */
+@keyframes wf-progress-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.wf-progress-indeterminate {
+  animation: wf-progress-indeterminate 1.4s ease-in-out infinite;
+}
+
 /* 连线中点的「+」插入按钮 */
 .wf-edge-plus {
   width: 20px;

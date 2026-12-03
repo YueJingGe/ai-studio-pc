@@ -1,7 +1,7 @@
 import type { NodeProps } from "@xyflow/react";
 import { Type } from "lucide-react";
 import type { TextBlockData } from "@ai-studio/contracts";
-import { useWorkflowStore, type BlockNode } from "../store/workflowStore";
+import { useWorkflowReadOnly, useWorkflowStore, type BlockNode } from "../store/workflowStore";
 import { BlockShell } from "./BlockShell";
 import { PromptField } from "./PromptField";
 
@@ -9,6 +9,8 @@ import { PromptField } from "./PromptField";
 export function TextBlock({ id, data, selected }: NodeProps<BlockNode>) {
   const block = data as TextBlockData;
   const updateData = useWorkflowStore((s) => s.updateData);
+  // 已发布只读：文本可选中复制，但不能修改
+  const readOnly = useWorkflowReadOnly();
   return (
     <BlockShell
       selected={Boolean(selected)}
@@ -24,6 +26,7 @@ export function TextBlock({ id, data, selected }: NodeProps<BlockNode>) {
       <PromptField
         nodeId={id}
         ariaLabel="文本内容"
+        readOnly={readOnly}
         value={block.text}
         placeholder="输入文本，连接到生成块作为提示词"
         onChange={(next) => updateData(id, (d) => (d.kind === "text" ? { ...d, text: next } : d))}

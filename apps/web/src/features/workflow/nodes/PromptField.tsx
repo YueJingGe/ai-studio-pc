@@ -17,6 +17,8 @@ export interface PromptFieldProps {
   textareaClassName?: string;
   /** 生成块需要带描边的输入容器；文本块直接铺在卡片上 */
   boxed?: boolean;
+  /** 已发布只读：文本可选中复制，但不能修改 */
+  readOnly?: boolean;
   /** 不支持提示词的模型（如动作模仿）只保留提示文案与底部行 */
   showTextarea?: boolean;
 }
@@ -40,6 +42,7 @@ export function PromptField({
   minHeightClassName = "min-h-[88px]",
   textareaClassName,
   boxed = true,
+  readOnly = false,
   showTextarea = true,
 }: PromptFieldProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -59,6 +62,8 @@ export function PromptField({
           ref={ref}
           data-node-prompt={nodeId}
           aria-label={ariaLabel}
+          aria-readonly={readOnly || undefined}
+          readOnly={readOnly}
           defaultValue={value}
           placeholder={placeholder}
           onChange={(e) => onChange(e.currentTarget.value)}
@@ -71,6 +76,7 @@ export function PromptField({
           }}
           className={clsx(
             "nodrag nowheel w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[13px] leading-5 text-zinc-100 outline-none placeholder:text-zinc-600",
+            readOnly && "cursor-default text-zinc-300 focus:outline-none",
             minHeightClassName,
             textareaClassName,
           )}

@@ -1,7 +1,13 @@
-import { Background, BackgroundVariant, ReactFlow, useReactFlow, type EdgeTypes } from "@xyflow/react";
+import {
+  Background,
+  BackgroundVariant,
+  ReactFlow,
+  useReactFlow,
+  type EdgeTypes,
+} from "@xyflow/react";
 import { useEffect } from "react";
 import { nodeTypes } from "../nodes";
-import { useWorkflowStore } from "../store/workflowStore";
+import { useWorkflowReadOnly, useWorkflowStore } from "../store/workflowStore";
 import { canConnect } from "./connection";
 import { InsertEdge } from "./InsertEdge";
 
@@ -17,15 +23,14 @@ export function WorkflowCanvas() {
   const onEdgesChange = useWorkflowStore((s) => s.onEdgesChange);
   const connect = useWorkflowStore((s) => s.connect);
   const fitSignal = useWorkflowStore((s) => s.fitSignal);
+  // 已发布为只读：不允许拖动/连线/删除，只保留选中与画布缩放平移
+  const readOnly = useWorkflowReadOnly();
   const { fitView } = useReactFlow();
 
   // 载入 / 模板落图 / 历史回放后对齐视口，避免节点跑到屏幕外
   useEffect(() => {
     if (fitSignal === 0) return;
-    const timer = setTimeout(
-      () => void fitView({ padding: 0.25, maxZoom: 1, duration: 200 }),
-      60,
-    );
+    const timer = setTimeout(() => void fitView({ padding: 0.25, maxZoom: 1, duration: 200 }), 60);
     return () => clearTimeout(timer);
   }, [fitSignal, fitView]);
 
@@ -40,7 +45,10 @@ export function WorkflowCanvas() {
       onEdgesChange={onEdgesChange}
       onConnect={connect}
       isValidConnection={(connection) => canConnect(connection, nodes, edges)}
-      deleteKeyCode={["Backspace", "Delete"]}
+      nodesDraggable={!readOnly}
+      nodesConnectable={!readOnly}
+      edgesReconnectable={!readOnly}
+      deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
       minZoom={0.2}
       maxZoom={2}
       fitView

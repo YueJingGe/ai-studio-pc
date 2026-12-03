@@ -2,21 +2,22 @@ import { and, eq } from "drizzle-orm";
 import type {
   ProviderKey,
   TaskParams,
-  TaskView,
+  TaskStatus,
   WorkflowGraph,
   WorkflowNode,
   WorkflowNodeRunStatus,
   WorkflowNodeRunView,
+  WorkflowNodeTaskView,
   WorkflowRunStatus,
   WorkflowRunView,
 } from "@ai-studio/contracts";
 import type { Db } from "../../db/client.js";
-import { workflowNodeRuns, workflowRuns } from "../../db/schema.js";
+import { workflowNodeRuns, workflowRuns, workflows } from "../../db/schema.js";
 import type { InProcessQueue } from "../queue.js";
 import { getTaskView, isTerminal } from "../runner.js";
 import { cancelTask, createTask } from "../taskService.js";
 import type { ProviderMap } from "../../providers/registry.js";
-import { resolveNodeInputs, topoSort } from "./graph.js";
+import { manualOutputsOf, resolveNodeInputs, topoSort } from "./graph.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** 单节点任务最长等待（真实通道视频约 4 分钟，留足余量） */
@@ -48,6 +49,7 @@ export function getWorkflowRunView(db: Db, runId: string): WorkflowRunView | nul
       status: (row?.status ?? "pending") as WorkflowNodeRunStatus,
       taskId: row?.taskId ?? null,
       outputs: row ? (JSON.parse(row.outputsJson) as string[]) : [],
+      tasks: row?.tasksJson ? (JSON.parse(row.tasksJson) as WorkflowNodeTaskView[]) : [],
       error: row?.error ?? null,
       updatedAt: row?.updatedAt ?? run.updatedAt,
     };
@@ -75,6 +77,55 @@ export function listWorkflowRuns(db: Db, workflowId: string, limit = 20): Workfl
   return rows
     .map((r) => getWorkflowRunView(db, r.id))
     .filter((v): v is WorkflowRunView => v !== null);
+}
+
+/**
+ * 画布重开时恢复产物：未结束的最近一次 run 直接返回（继续轮询）；
+ * 已结束则按「每个节点最近一次带产物的执行」跨 run 聚合，
+ * 避免单节点运行过之后，之前其他节点的产物在重开时消失。
+ * 只恢复当前画布仍存在的节点，已删节点的孤儿产物不展示。
+ */
+export function latestWorkflowRunView(db: Db, workflowId: string): WorkflowRunView | null {
+  const rows = db
+    .select()
+    .from(workflowRuns)
+    .where(eq(workflowRuns.workflowId, workflowId))
+    .all()
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const latest = rows[0];
+  if (!latest) return null;
+  const latestView = getWorkflowRunView(db, latest.id);
+  if (!latestView) return null;
+  if (!isTerminalRun(latest.status as WorkflowRunStatus)) return latestView;
+
+  const workflow = db.select().from(workflows).where(eq(workflows.id, workflowId)).all()[0];
+  if (!workflow) return latestView;
+  const graph = JSON.parse(workflow.graphJson) as WorkflowGraph;
+  const currentNodeIds = new Set(graph.nodes.map((n) => n.id));
+
+  const restored = new Map<string, WorkflowNodeRunView>();
+  for (const row of rows) {
+    const nodeRows = db
+      .select()
+      .from(workflowNodeRuns)
+      .where(eq(workflowNodeRuns.runId, row.id))
+      .all();
+    for (const nodeRow of nodeRows) {
+      if (restored.has(nodeRow.nodeId) || !currentNodeIds.has(nodeRow.nodeId)) continue;
+      const outputs = JSON.parse(nodeRow.outputsJson) as string[];
+      if (outputs.length === 0) continue;
+      restored.set(nodeRow.nodeId, {
+        nodeId: nodeRow.nodeId,
+        status: "succeeded",
+        taskId: nodeRow.taskId,
+        outputs,
+        tasks: nodeRow.tasksJson ? (JSON.parse(nodeRow.tasksJson) as WorkflowNodeTaskView[]) : [],
+        error: null,
+        updatedAt: nodeRow.updatedAt,
+      });
+    }
+  }
+  return { ...latestView, nodes: [...restored.values()] };
 }
 
 export function hasActiveRun(db: Db, workflowId: string): boolean {
@@ -107,6 +158,7 @@ function updateNodeRun(
     status: WorkflowNodeRunStatus;
     taskId?: string | null;
     outputs?: string[];
+    tasks?: WorkflowNodeTaskView[];
     error?: string | null;
   },
 ): void {
@@ -119,7 +171,12 @@ function updateNodeRun(
   const values = {
     status: patch.status,
     taskId: patch.taskId ?? existing?.taskId ?? null,
-    outputsJson: JSON.stringify(patch.outputs ?? (existing ? JSON.parse(existing.outputsJson) : [])),
+    outputsJson: JSON.stringify(
+      patch.outputs ?? (existing ? JSON.parse(existing.outputsJson) : []),
+    ),
+    tasksJson: JSON.stringify(
+      patch.tasks ?? (existing?.tasksJson ? JSON.parse(existing.tasksJson) : []),
+    ),
     error: patch.error ?? null,
     updatedAt: now,
   };
@@ -130,7 +187,10 @@ function updateNodeRun(
       .where(and(eq(workflowNodeRuns.runId, runId), eq(workflowNodeRuns.nodeId, nodeId)))
       .run();
   } else {
-    deps.db.insert(workflowNodeRuns).values({ runId, nodeId, ...values }).run();
+    deps.db
+      .insert(workflowNodeRuns)
+      .values({ runId, nodeId, ...values })
+      .run();
   }
   deps.persist();
 }
@@ -172,26 +232,81 @@ function taskParamsOf(node: WorkflowNode): TaskParams | null {
   return null;
 }
 
-type WaitResult =
-  | { kind: "done"; view: TaskView }
-  | { kind: "canceled" }
-  | { kind: "timeout" };
+/** 节点内单个任务的本地跟踪态（每张图/每条视频一个任务） */
+interface NodeTaskSlot {
+  taskId: string;
+  status: TaskStatus;
+  outputs: string[];
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
 
-async function waitTask(
+function taskViewsOf(slots: NodeTaskSlot[]): WorkflowNodeTaskView[] {
+  return slots.map((s) => ({
+    taskId: s.taskId,
+    status: s.status,
+    outputs: s.outputs,
+    error: s.error,
+    createdAt: s.createdAt,
+    updatedAt: s.updatedAt,
+  }));
+}
+
+function outputsOfSlots(slots: NodeTaskSlot[]): string[] {
+  return slots.flatMap((s) => s.outputs);
+}
+
+type NodeTasksOutcome = { kind: "done" } | { kind: "canceled" } | { kind: "timeout" };
+
+/**
+ * 等待节点内全部任务到终态：任务一有变化就把逐任务状态与已有产物写回节点行，
+ * 前端据此逐张展示真实进度（未完成的任务不再显示为整块「生成中」）。
+ */
+async function waitNodeTasks(
   deps: WorkflowRunnerDeps,
-  taskId: string,
   runId: string,
-): Promise<WaitResult> {
+  nodeId: string,
+  slots: NodeTaskSlot[],
+): Promise<NodeTasksOutcome> {
   const deadline = Date.now() + NODE_TIMEOUT_MS;
   for (;;) {
     if (runIsCanceled(deps, runId)) {
-      await cancelTask(deps, taskId);
+      for (const slot of slots) if (!isTerminal(slot.status)) await cancelTask(deps, slot.taskId);
       return { kind: "canceled" };
     }
-    const view = getTaskView(deps.db, taskId);
-    if (view && isTerminal(view.status)) return { kind: "done", view };
+    let changed = false;
+    for (const slot of slots) {
+      if (isTerminal(slot.status)) continue;
+      const view = getTaskView(deps.db, slot.taskId);
+      if (!view) continue;
+      if (view.status !== slot.status) {
+        slot.status = view.status;
+        changed = true;
+      }
+      if (
+        view.outputs.length !== slot.outputs.length ||
+        view.outputs.some((u, i) => u !== slot.outputs[i])
+      ) {
+        slot.outputs = view.outputs;
+        changed = true;
+      }
+      if (view.error !== slot.error) {
+        slot.error = view.error;
+        changed = true;
+      }
+      slot.updatedAt = view.updatedAt;
+    }
+    if (changed) {
+      updateNodeRun(deps, runId, nodeId, {
+        status: "running",
+        outputs: outputsOfSlots(slots),
+        tasks: taskViewsOf(slots),
+      });
+    }
+    if (slots.every((s) => isTerminal(s.status))) return { kind: "done" };
     if (Date.now() > deadline) {
-      await cancelTask(deps, taskId);
+      for (const slot of slots) if (!isTerminal(slot.status)) await cancelTask(deps, slot.taskId);
       return { kind: "timeout" };
     }
     await sleep(POLL_MS);
@@ -236,6 +351,14 @@ async function runWorkflow(deps: WorkflowRunnerDeps, runId: string): Promise<voi
       continue;
     }
 
+    // 手工产物（替换过）：直接透传，不调模型也不扣额度；单节点重新生成时前端会先清掉它
+    const manual = manualOutputsOf(node);
+    if (manual.length > 0) {
+      outputs.set(node.id, manual);
+      updateNodeRun(deps, runId, node.id, { status: "succeeded", outputs: manual });
+      continue;
+    }
+
     const resolved = resolveNodeInputs(deps.db, node, graph, outputs);
     if (!resolved.ok) {
       updateNodeRun(deps, runId, node.id, {
@@ -249,36 +372,59 @@ async function runWorkflow(deps: WorkflowRunnerDeps, runId: string): Promise<voi
 
     const params = taskParamsOf(node);
     if (!params) continue;
-    const created = createTask(
-      deps,
-      {
-        modelKey: node.data.modelKey,
-        provider,
-        prompt: resolved.inputs.prompt || undefined,
-        params,
-        refImages: resolved.inputs.refImages.length > 0 ? resolved.inputs.refImages : undefined,
-        refMedia: resolved.inputs.refMedia.length > 0 ? resolved.inputs.refMedia : undefined,
-      },
-      { origin: "workflow", workflowRunId: runId },
-    );
-    if (!created.ok) {
+    // 多张图/多条视频拆成单产出任务：每张一个任务，前端可逐张展示真实状态与产物
+    const count = Math.max(1, params.count);
+    const slots: NodeTaskSlot[] = [];
+    let createError: string | null = null;
+    for (let i = 0; i < count; i += 1) {
+      const created = createTask(
+        deps,
+        {
+          modelKey: node.data.modelKey,
+          provider,
+          prompt: resolved.inputs.prompt || undefined,
+          params: { ...params, count: 1 },
+          refImages: resolved.inputs.refImages.length > 0 ? resolved.inputs.refImages : undefined,
+          refMedia: resolved.inputs.refMedia.length > 0 ? resolved.inputs.refMedia : undefined,
+        },
+        { origin: "workflow", workflowRunId: runId },
+      );
+      if (!created.ok) {
+        createError = created.error.message;
+        break;
+      }
+      const task = created.task;
+      slots.push({
+        taskId: task.id,
+        status: task.status,
+        outputs: task.outputs,
+        error: task.error,
+        createdAt: task.createdAt,
+        updatedAt: task.updatedAt,
+      });
+    }
+    if (createError) {
+      // 已创建的任务取消掉，避免留下孤儿任务继续占队列/额度
+      for (const slot of slots) if (!isTerminal(slot.status)) await cancelTask(deps, slot.taskId);
       updateNodeRun(deps, runId, node.id, {
         status: "failed",
-        error: created.error.message,
+        tasks: taskViewsOf(slots),
+        error: createError,
       });
       skipRest(deps, runId, order, index + 1, "skipped", "上游节点失败，已跳过");
-      updateRun(deps, runId, { status: "failed", error: created.error.message });
+      updateRun(deps, runId, { status: "failed", error: createError });
       return;
     }
 
     updateNodeRun(deps, runId, node.id, {
       status: "running",
-      taskId: created.task.id,
+      taskId: slots[0]?.taskId ?? null,
+      tasks: taskViewsOf(slots),
     });
-    const waited = await waitTask(deps, created.task.id, runId);
+    const waited = await waitNodeTasks(deps, runId, node.id, slots);
 
     if (waited.kind === "canceled") {
-      updateNodeRun(deps, runId, node.id, { status: "canceled", taskId: created.task.id });
+      updateNodeRun(deps, runId, node.id, { status: "canceled", tasks: taskViewsOf(slots) });
       skipRest(deps, runId, order, index + 1, "canceled");
       updateRun(deps, runId, { status: "canceled" });
       return;
@@ -287,7 +433,8 @@ async function runWorkflow(deps: WorkflowRunnerDeps, runId: string): Promise<voi
       const message = "节点执行超时，已取消该任务";
       updateNodeRun(deps, runId, node.id, {
         status: "failed",
-        taskId: created.task.id,
+        outputs: outputsOfSlots(slots),
+        tasks: taskViewsOf(slots),
         error: message,
       });
       skipRest(deps, runId, order, index + 1, "skipped", "上游节点失败，已跳过");
@@ -295,34 +442,50 @@ async function runWorkflow(deps: WorkflowRunnerDeps, runId: string): Promise<voi
       return;
     }
 
-    const view = waited.view;
-    if (view.status === "succeeded" && view.outputs.length > 0) {
-      outputs.set(node.id, view.outputs);
+    const finalOutputs = outputsOfSlots(slots);
+    const failedSlot = slots.find((s) => s.status === "failed");
+    const canceledSlot = slots.find((s) => s.status === "canceled");
+    if (failedSlot) {
+      const message = failedSlot.error ?? "节点执行失败";
       updateNodeRun(deps, runId, node.id, {
-        status: "succeeded",
-        taskId: view.id,
-        outputs: view.outputs,
+        status: "failed",
+        outputs: finalOutputs,
+        tasks: taskViewsOf(slots),
+        error: message,
       });
-      continue;
+      skipRest(deps, runId, order, index + 1, "skipped", "上游节点失败，已跳过");
+      updateRun(deps, runId, { status: "failed", error: message });
+      return;
     }
-    if (view.status === "canceled") {
-      updateNodeRun(deps, runId, node.id, { status: "canceled", taskId: view.id });
+    if (canceledSlot) {
+      updateNodeRun(deps, runId, node.id, {
+        status: "canceled",
+        outputs: finalOutputs,
+        tasks: taskViewsOf(slots),
+      });
       skipRest(deps, runId, order, index + 1, "canceled");
       updateRun(deps, runId, { status: "canceled" });
       return;
     }
-    const message =
-      view.status === "succeeded"
-        ? "生成服务返回成功但没有产物，请调整参数后重试"
-        : (view.error ?? "节点执行失败");
+    if (finalOutputs.length === 0) {
+      const message = "生成服务返回成功但没有产物，请调整参数后重试";
+      updateNodeRun(deps, runId, node.id, {
+        status: "failed",
+        tasks: taskViewsOf(slots),
+        error: message,
+      });
+      skipRest(deps, runId, order, index + 1, "skipped", "上游节点失败，已跳过");
+      updateRun(deps, runId, { status: "failed", error: message });
+      return;
+    }
+    outputs.set(node.id, finalOutputs);
     updateNodeRun(deps, runId, node.id, {
-      status: "failed",
-      taskId: view.id,
-      error: message,
+      status: "succeeded",
+      taskId: slots[0]?.taskId ?? null,
+      outputs: finalOutputs,
+      tasks: taskViewsOf(slots),
+      error: null,
     });
-    skipRest(deps, runId, order, index + 1, "skipped", "上游节点失败，已跳过");
-    updateRun(deps, runId, { status: "failed", error: message });
-    return;
   }
 
   updateRun(deps, runId, { status: "succeeded", error: null });

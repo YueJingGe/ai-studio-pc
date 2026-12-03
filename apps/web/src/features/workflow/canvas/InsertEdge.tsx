@@ -2,7 +2,7 @@ import { BaseEdge, EdgeLabelRenderer, getBezierPath, type EdgeProps } from "@xyf
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useWorkflowActions } from "../context";
-import { useWorkflowStore } from "../store/workflowStore";
+import { useWorkflowReadOnly, useWorkflowStore } from "../store/workflowStore";
 import { AddNodeMenu, type AddableKind } from "./AddNodeMenu";
 
 /**
@@ -25,6 +25,8 @@ export function InsertEdge({
 }: EdgeProps) {
   const [open, setOpen] = useState(false);
   const { pickFile } = useWorkflowActions();
+  // 已发布只读：不提供连线中间的「+ 插入节点」入口
+  const readOnly = useWorkflowReadOnly();
   const [path, labelX, labelY] = getBezierPath({
     sourceX,
     sourceY,
@@ -64,25 +66,30 @@ export function InsertEdge({
         style={{ ...style, stroke: selected ? "#d97757" : "#4b4b52", strokeWidth: 1.5 }}
       />
       <EdgeLabelRenderer>
-        <div
-          className="nodrag nopan absolute"
-          style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`, pointerEvents: "all" }}
-        >
-          <button
-            type="button"
-            aria-label="插入节点"
-            data-open={open}
-            onClick={() => setOpen((v) => !v)}
-            className="wf-edge-plus grid place-items-center"
+        {readOnly ? null : (
+          <div
+            className="nodrag nopan absolute"
+            style={{
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+              pointerEvents: "all",
+            }}
           >
-            <Plus size={11} />
-          </button>
-          {open ? (
-            <div className="absolute top-6 left-1/2 z-30 -translate-x-1/2">
-              <AddNodeMenu onPick={(kind) => void insert(kind)} />
-            </div>
-          ) : null}
-        </div>
+            <button
+              type="button"
+              aria-label="插入节点"
+              data-open={open}
+              onClick={() => setOpen((v) => !v)}
+              className="wf-edge-plus grid place-items-center"
+            >
+              <Plus size={11} />
+            </button>
+            {open ? (
+              <div className="absolute top-6 left-1/2 z-30 -translate-x-1/2">
+                <AddNodeMenu onPick={(kind) => void insert(kind)} />
+              </div>
+            ) : null}
+          </div>
+        )}
       </EdgeLabelRenderer>
     </>
   );

@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { deleteTasksByPrompt, deleteWorkflow, waitServer } from "./helpers";
 
+const API = "http://127.0.0.1:8787";
+
 /** 测试造的工作流/任务统一在用例结束后清理，避免污染开发库 */
 const createdWorkflowIds: string[] = [];
 const createdTaskPrompts: string[] = [];
@@ -285,4 +287,292 @@ test("资产页：新建工作流不落库，首次编辑后才创建记录", as
   const createdId = page.url().split("/").pop() ?? "";
   createdWorkflowIds.push(createdId);
   await page.request.delete(`http://127.0.0.1:8787/api/workflows/${createdId}`);
+});
+
+test("资产页：工作流产物同样展示，带「工作流」来源角标且画布内可查看", async ({ page }) => {
+  await waitServer(page);
+  const workflowName = `E2E 产物隔离 ${Date.now()}`;
+  const created = await page.request.post(`${API}/api/workflows`, {
+    data: { name: workflowName },
+  });
+  const workflowId = ((await created.json()) as { workflow: { id: string } }).workflow.id;
+  createdWorkflowIds.push(workflowId);
+  await page.request.patch(`${API}/api/workflows/${workflowId}`, {
+    data: {
+      graph: {
+        nodes: [
+          {
+            id: "img",
+            position: { x: 1, y: 1 },
+            data: {
+              kind: "image",
+              prompt: "E2E 工作流产物隔离",
+              modelKey: "qwen-image-2.1-pro",
+              params: { size: "1K", ratio: "1:1", count: 1 },
+            },
+          },
+        ],
+        edges: [],
+      },
+    },
+  });
+  const started = await page.request.post(`${API}/api/workflows/${workflowId}/runs`, {
+    data: { provider: "mock" },
+  });
+  const runId = ((await started.json()) as { run: { id: string } }).run.id;
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(`${API}/api/workflows/${workflowId}/runs/${runId}`);
+        return ((await res.json()) as { run: { status: string } }).run.status;
+      },
+      { timeout: 30000 },
+    )
+    .toBe("succeeded");
+
+  // 列表同时包含两种来源：全部图片数量 = direct + workflow
+  const allAssets = (await (await page.request.get(`${API}/api/assets`)).json()) as {
+    assets: {
+      id: string;
+      type: string;
+      origin: string;
+      workflow?: { name: string | null; state: string };
+    }[];
+  };
+  const images = allAssets.assets.filter((a) => a.type === "image");
+  const workflowImages = images.filter((a) => a.origin === "workflow");
+  expect(workflowImages.length).toBeGreaterThan(0);
+  // 本次运行产出对应节点仍在画布，状态为 active
+  const mine = images.find((a) => a.workflow?.name === workflowName);
+  expect(mine?.workflow?.state).toBe("active");
+
+  // 资产页渲染全部图片；角标按状态区分，这里统一用前缀统计
+  await page.goto("/assets");
+  await expect(page.locator('img[alt^="资产 "]')).toHaveCount(images.length);
+  await expect(page.locator('span[aria-label^="来源：工作流"]')).toHaveCount(workflowImages.length);
+  // 可复现产物：角标仅为「工作流」，悬停说明带来源工作流名
+  await expect(
+    page.locator(`span[aria-label="来源：工作流"][title*="来自工作流「${workflowName}」"]`),
+  ).toHaveCount(1);
+
+  // active 产物是画布节点的当前输出：删除会被拦下，避免画布缺产物
+  const mineId = mine?.id ?? "";
+  const mineTile = page.locator(`div.group:has(img[alt="资产 ${mineId.slice(0, 8)}"])`);
+  await mineTile.hover();
+  await mineTile.getByRole("button", { name: "删除" }).click();
+  const blocked = page.getByRole("dialog", { name: "该素材仍在使用，无法删除" });
+  await expect(blocked).toBeVisible();
+  await expect(blocked.getByText(/当前节点产物/)).toBeVisible();
+  await expect(blocked.getByRole("button", { name: "确认删除" })).toBeDisabled();
+  await blocked.getByRole("button", { name: "取消" }).click();
+
+  // 产物在工作流画布内仍可见（节点卡片内查看/下载）
+  await page.goto(`/workflow/${workflowId}`);
+  const imageNode = page.locator(".react-flow__node").filter({ hasText: "图片块" });
+  await expect(imageNode.getByAltText("生成结果").first()).toBeVisible({ timeout: 15000 });
+
+  // 清理：先把产出节点移除（产物转为历史，不影响画布），再从资产页删除
+  await page.request.patch(`${API}/api/workflows/${workflowId}`, {
+    data: { graph: { nodes: [], edges: [] } },
+  });
+  if (mine) await page.request.delete(`${API}/api/assets/${mine.id}`);
+});
+
+test("资产页：产出节点被移除后，产物角标变为「工作流 · 历史」", async ({ page }) => {
+  await waitServer(page);
+  const workflowName = `E2E 历史产物 ${Date.now()}`;
+  const created = await page.request.post(`${API}/api/workflows`, {
+    data: { name: workflowName },
+  });
+  const workflowId = ((await created.json()) as { workflow: { id: string } }).workflow.id;
+  createdWorkflowIds.push(workflowId);
+  await page.request.patch(`${API}/api/workflows/${workflowId}`, {
+    data: {
+      graph: {
+        nodes: [
+          {
+            id: "img",
+            position: { x: 1, y: 1 },
+            data: {
+              kind: "image",
+              prompt: "E2E 历史产物",
+              modelKey: "qwen-image-2.1-pro",
+              params: { size: "1K", ratio: "1:1", count: 1 },
+            },
+          },
+        ],
+        edges: [],
+      },
+    },
+  });
+  const started = await page.request.post(`${API}/api/workflows/${workflowId}/runs`, {
+    data: { provider: "mock" },
+  });
+  const runId = ((await started.json()) as { run: { id: string } }).run.id;
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(`${API}/api/workflows/${workflowId}/runs/${runId}`);
+        return ((await res.json()) as { run: { status: string } }).run.status;
+      },
+      { timeout: 30000 },
+    )
+    .toBe("succeeded");
+
+  // 画布改版：把产出节点移除
+  await page.request.patch(`${API}/api/workflows/${workflowId}`, {
+    data: { graph: { nodes: [], edges: [] } },
+  });
+
+  const allAssets = (await (await page.request.get(`${API}/api/assets`)).json()) as {
+    assets: {
+      id: string;
+      type: string;
+      origin: string;
+      workflow?: { name: string | null; state: string };
+    }[];
+  };
+  const mine = allAssets.assets.find((a) => a.workflow?.name === workflowName);
+  expect(mine?.workflow?.state).toBe("node-removed");
+
+  await page.goto("/assets");
+  const badge = page.locator(`span[aria-label="来源：工作流 · 历史"][title*="${workflowName}"]`);
+  await expect(badge).toBeVisible();
+  await expect(badge).toHaveText("工作流 · 历史");
+
+  // 清理本次产物（画布节点已移除，无引用）
+  if (mine) await page.request.delete(`${API}/api/assets/${mine.id}`);
+});
+
+test("资产页：工作流删除后未被引用的产物可直接删除", async ({ page }) => {
+  await waitServer(page);
+  const workflowName = `E2E 孤儿产物 ${Date.now()}`;
+  const created = await page.request.post(`${API}/api/workflows`, {
+    data: { name: workflowName },
+  });
+  const workflowId = ((await created.json()) as { workflow: { id: string } }).workflow.id;
+  createdWorkflowIds.push(workflowId);
+  await page.request.patch(`${API}/api/workflows/${workflowId}`, {
+    data: {
+      graph: {
+        nodes: [
+          {
+            id: "img",
+            position: { x: 1, y: 1 },
+            data: {
+              kind: "image",
+              prompt: "E2E 孤儿产物",
+              modelKey: "qwen-image-2.1-pro",
+              params: { size: "1K", ratio: "1:1", count: 1 },
+            },
+          },
+        ],
+        edges: [],
+      },
+    },
+  });
+  const started = await page.request.post(`${API}/api/workflows/${workflowId}/runs`, {
+    data: { provider: "mock" },
+  });
+  const runId = ((await started.json()) as { run: { id: string } }).run.id;
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(`${API}/api/workflows/${workflowId}/runs/${runId}`);
+        return ((await res.json()) as { run: { status: string } }).run.status;
+      },
+      { timeout: 30000 },
+    )
+    .toBe("succeeded");
+
+  type AssetRow = {
+    id: string;
+    type: string;
+    origin: string;
+    workflow?: { name: string | null; state: string };
+  };
+  const listBefore = (await (await page.request.get(`${API}/api/assets`)).json()) as {
+    assets: AssetRow[];
+  };
+  const mine = listBefore.assets.find((a) => a.workflow?.name === workflowName);
+  expect(mine?.workflow?.state).toBe("active");
+
+  // 删除整个工作流：运行历史清掉，产物保留并变为「已删除的工作流」
+  const del = await page.request.delete(`${API}/api/workflows/${workflowId}`);
+  expect(del.status()).toBe(200);
+  const listAfter = (await (await page.request.get(`${API}/api/assets`)).json()) as {
+    assets: AssetRow[];
+  };
+  expect(listAfter.assets.find((a) => a.id === mine?.id)?.workflow).toEqual({
+    name: null,
+    state: "workflow-deleted",
+  });
+
+  // 资产页：角标为「工作流 · 已删除」，未被引用所以可直接删
+  await page.goto("/assets");
+  const shortId = (mine?.id ?? "").slice(0, 8);
+  const tile = page.locator(`div.group:has(img[alt="资产 ${shortId}"])`);
+  await expect(tile).toBeVisible({ timeout: 10000 });
+  await expect(tile.locator('span[aria-label="来源：工作流 · 已删除"]')).toBeVisible();
+
+  await tile.hover();
+  await tile.getByRole("button", { name: "删除" }).click();
+  const dialog = page.getByRole("dialog", { name: "删除该资产？" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "确认删除" }).click();
+  await expect(page.locator(`img[alt="资产 ${shortId}"]`)).toHaveCount(0);
+});
+
+test("资产页：被引用的素材在删除前就提示来源并禁用确认", async ({ page }) => {
+  await waitServer(page);
+  // 造一张 direct 产物（资产页最新第一格）
+  const prompt = `E2E 引用拦截 ${Date.now()}`;
+  createdTaskPrompts.push(prompt);
+  const createdTask = await page.request.post(`${API}/api/tasks`, {
+    data: {
+      modelKey: "qwen-image-2.1-pro",
+      provider: "mock",
+      prompt,
+      params: { size: "1K", ratio: "1:1", count: 1 },
+    },
+  });
+  const taskId = ((await createdTask.json()) as { task: { id: string } }).task.id;
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(`${API}/api/tasks/${taskId}`);
+        return ((await res.json()) as { task: { status: string } }).task.status;
+      },
+      { timeout: 30000 },
+    )
+    .toBe("succeeded");
+
+  // 真实引用拦截规则由 server 单测覆盖；mock 产物地址固定且被模板画布共用，
+  // e2e 无法造出可被真实引用的非 mock 素材，这里注入 usedBy 验证前置拦截与文案
+  await page.route("**/api/assets", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const body = (await response.json()) as { assets: { usedBy?: string[] }[] };
+    body.assets = body.assets.map((asset, i) =>
+      i === 0 ? { ...asset, usedBy: ["E2E 引用来源"] } : asset,
+    );
+    await route.fulfill({ response, json: body });
+  });
+
+  await page.goto("/assets");
+  const tiles = page.locator('img[alt^="资产 "]');
+  await expect(tiles.first()).toBeVisible({ timeout: 10000 });
+  const before = await tiles.count();
+
+  await tiles.first().hover();
+  await page.getByRole("button", { name: "删除" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "该素材仍在使用，无法删除" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/正被工作流「E2E 引用来源」引用/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "确认删除" })).toBeDisabled();
+
+  // 取消关闭后资产仍在
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(tiles).toHaveCount(before);
+  await page.unroute("**/api/assets");
 });

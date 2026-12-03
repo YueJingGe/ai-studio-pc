@@ -1,4 +1,4 @@
-import { Check, ChevronDown, History, Play, Square } from "lucide-react";
+import { Check, ChevronDown, History, Lock, Play, Square } from "lucide-react";
 import type { ProviderKey, ProviderOption, WorkflowStatus } from "@ai-studio/contracts";
 import { Menu } from "../../../components/Menu";
 import type { SaveState } from "../store/workflowStore";
@@ -113,17 +113,24 @@ export function WorkflowTopBar({
           onClick={running ? onCancelRun : onRun}
           className="grid h-9 w-9 place-items-center rounded-full bg-[#1f1f22] text-zinc-100 transition-colors hover:bg-[#2a2a2e]"
         >
-          {running ? <Square size={13} className="fill-current" /> : <Play size={14} className="ml-0.5 fill-current" />}
+          {running ? (
+            <Square size={13} className="fill-current" />
+          ) : (
+            <Play size={14} className="ml-0.5 fill-current" />
+          )}
         </button>
 
         {status === "published" ? (
           <Menu
-            width={140}
-            items={[{ key: "unpublish", label: "取消发布" }]}
+            width={150}
+            items={[{ key: "unpublish", label: "取消发布并编辑" }]}
             onSelect={onUnpublish}
             trigger={() => (
-              <span className="flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[13px] font-medium text-black">
-                <Check size={13} />
+              <span
+                title="已发布工作流为只读，取消发布后才能编辑画布"
+                className="flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[13px] font-medium text-black"
+              >
+                <Lock size={12} />
                 已发布
               </span>
             )}

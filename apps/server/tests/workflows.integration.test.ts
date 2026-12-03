@@ -48,14 +48,18 @@ afterAll(async () => {
 
 async function waitRun(workflowId: string, runId: string): Promise<WorkflowRunView> {
   let run = (
-    (await app.inject({ method: "GET", url: `/api/workflows/${workflowId}/runs/${runId}` })).json() as {
+    (
+      await app.inject({ method: "GET", url: `/api/workflows/${workflowId}/runs/${runId}` })
+    ).json() as {
       run: WorkflowRunView;
     }
   ).run;
   for (let i = 0; i < 80 && !TERMINAL.includes(run.status); i += 1) {
     await sleep(250);
     run = (
-      (await app.inject({ method: "GET", url: `/api/workflows/${workflowId}/runs/${runId}` })).json() as {
+      (
+        await app.inject({ method: "GET", url: `/api/workflows/${workflowId}/runs/${runId}` })
+      ).json() as {
         run: WorkflowRunView;
       }
     ).run;
@@ -115,6 +119,17 @@ describe("workflows integration (mock provider)", () => {
     // 历史列表
     const history = await app.inject({ method: "GET", url: `/api/workflows/${wf.id}/runs` });
     expect((history.json() as { runs: unknown[] }).runs).toHaveLength(1);
+
+    // 重开画布恢复产物：latest-run 返回每个节点的最近一次产物
+    const latest = await app.inject({
+      method: "GET",
+      url: `/api/workflows/${wf.id}/latest-run`,
+    });
+    expect(latest.statusCode).toBe(200);
+    const restored = (latest.json() as { run: WorkflowRunView | null }).run;
+    expect(restored?.nodes.find((n) => n.nodeId === "multi-image-output")?.outputs).toEqual(
+      output?.outputs,
+    );
 
     // 发布：图可运行即通过
     const published = await app.inject({
@@ -197,6 +212,187 @@ describe("workflows integration (mock provider)", () => {
     });
     expect((renamed.json() as { workflow: WorkflowView }).workflow.name).toBe("我的项目");
   }, 20000);
+
+  it("已发布画布只读：改图被拒，改名与取消发布后可保存", async () => {
+    const created = await app.inject({ method: "POST", url: "/api/workflows", payload: {} });
+    const wf = (created.json() as { workflow: WorkflowView }).workflow;
+    const graphOf = (prompt: string) => ({
+      nodes: [
+        {
+          id: "img",
+          position: { x: 0, y: 0 },
+          data: {
+            kind: "image",
+            prompt,
+            modelKey: "qwen-image-2.1-pro",
+            params: { size: "1K", ratio: "1:1", count: 1 },
+          },
+        },
+      ],
+      edges: [],
+    });
+    const graph = graphOf("一只橘猫");
+    expect(
+      (await app.inject({ method: "PATCH", url: `/api/workflows/${wf.id}`, payload: { graph } }))
+        .statusCode,
+    ).toBe(200);
+    const published = await app.inject({
+      method: "PATCH",
+      url: `/api/workflows/${wf.id}`,
+      payload: { status: "published" },
+    });
+    expect((published.json() as { workflow: WorkflowView }).workflow.status).toBe("published");
+
+    // 改名时前端会连同样的图一起保存：图未变，不属于改图，放行
+    const renamed = await app.inject({
+      method: "PATCH",
+      url: `/api/workflows/${wf.id}`,
+      payload: { name: "改个名字", graph },
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect((renamed.json() as { workflow: WorkflowView }).workflow.status).toBe("published");
+
+    // 普通保存（不带 status）改图：发布态只读，硬拦
+    const edited = await app.inject({
+      method: "PATCH",
+      url: `/api/workflows/${wf.id}`,
+      payload: { graph: graphOf("改成别的") },
+    });
+    expect(edited.statusCode).toBe(400);
+    expect((edited.json() as { code: string }).code).toBe("WORKFLOW_LOCKED");
+
+    // 取消发布后可正常保存
+    const unpublished = await app.inject({
+      method: "PATCH",
+      url: `/api/workflows/${wf.id}`,
+      payload: { status: "draft" },
+    });
+    expect((unpublished.json() as { workflow: WorkflowView }).workflow.status).toBe("draft");
+    const editedAfter = await app.inject({
+      method: "PATCH",
+      url: `/api/workflows/${wf.id}`,
+      payload: { graph: graphOf("改成别的") },
+    });
+    expect(editedAfter.statusCode).toBe(200);
+    const savedNode = (editedAfter.json() as { workflow: WorkflowView }).workflow.graph.nodes[0];
+    expect(savedNode?.data.kind === "image" ? savedNode.data.prompt : null).toBe("改成别的");
+  }, 20000);
+
+  it("单节点运行后 latest-run 仍保留其他节点产物（跨 run 聚合）", async () => {
+    const created = await app.inject({ method: "POST", url: "/api/workflows", payload: {} });
+    const wf = (created.json() as { workflow: WorkflowView }).workflow;
+    const imageNode = (id: string, prompt: string) => ({
+      id,
+      position: { x: 0, y: 0 },
+      data: {
+        kind: "image",
+        prompt,
+        modelKey: "qwen-image-2.1-pro",
+        params: { size: "1K", ratio: "1:1", count: 1 },
+      },
+    });
+    const graph = {
+      nodes: [imageNode("gen-a", "A"), imageNode("gen-b", "B")],
+      edges: [],
+    };
+    const saved = await app.inject({
+      method: "PATCH",
+      url: `/api/workflows/${wf.id}`,
+      payload: { graph },
+    });
+    expect(saved.statusCode).toBe(200);
+
+    // 先整图运行，两个节点都有产物
+    const full = await app.inject({
+      method: "POST",
+      url: `/api/workflows/${wf.id}/runs`,
+      payload: { provider: "mock" },
+    });
+    expect(full.statusCode).toBe(202);
+    const fullRunId = (full.json() as { run: WorkflowRunView }).run.id;
+    expect((await waitRun(wf.id, fullRunId)).status).toBe("succeeded");
+
+    // 再单独运行 gen-a：最新 run 里没有 gen-b，但 latest-run 需聚合出两个节点
+    const partial = await app.inject({
+      method: "POST",
+      url: `/api/workflows/${wf.id}/runs`,
+      payload: { provider: "mock", nodeIds: ["gen-a"] },
+    });
+    expect(partial.statusCode).toBe(202);
+    const partialRunId = (partial.json() as { run: WorkflowRunView }).run.id;
+    expect((await waitRun(wf.id, partialRunId)).status).toBe("succeeded");
+
+    const latest = (
+      (await app.inject({ method: "GET", url: `/api/workflows/${wf.id}/latest-run` })).json() as {
+        run: WorkflowRunView | null;
+      }
+    ).run;
+    const byNode = new Map(latest?.nodes.map((n) => [n.nodeId, n]));
+    expect(byNode.get("gen-a")?.outputs.length).toBeGreaterThan(0);
+    expect(byNode.get("gen-b")?.outputs.length).toBeGreaterThan(0);
+  }, 30000);
+
+  it("多图按数量拆任务：count=2 产出 2 个任务、2 张图，节点视图透传逐任务状态", async () => {
+    const created = await app.inject({ method: "POST", url: "/api/workflows", payload: {} });
+    const wf = (created.json() as { workflow: WorkflowView }).workflow;
+    const graph = {
+      nodes: [
+        {
+          id: "multi",
+          position: { x: 0, y: 0 },
+          data: {
+            kind: "image",
+            prompt: "多图",
+            modelKey: "qwen-image-2.1-pro",
+            params: { size: "1K", ratio: "1:1", count: 2 },
+          },
+        },
+      ],
+      edges: [],
+    };
+    expect(
+      (await app.inject({ method: "PATCH", url: `/api/workflows/${wf.id}`, payload: { graph } }))
+        .statusCode,
+    ).toBe(200);
+
+    const started = await app.inject({
+      method: "POST",
+      url: `/api/workflows/${wf.id}/runs`,
+      payload: { provider: "mock" },
+    });
+    expect(started.statusCode).toBe(202);
+    const runId = (started.json() as { run: WorkflowRunView }).run.id;
+    const run = await waitRun(wf.id, runId);
+    expect(run.status).toBe("succeeded");
+
+    const nodeRun = run.nodes.find((n) => n.nodeId === "multi");
+    expect(nodeRun?.status).toBe("succeeded");
+    // 每张图一个真实任务，逐任务状态与产物都能拿到
+    expect(nodeRun?.tasks).toHaveLength(2);
+    expect(nodeRun?.tasks.every((t) => t.status === "succeeded")).toBe(true);
+    expect(nodeRun?.tasks.map((t) => t.outputs.length)).toEqual([1, 1]);
+    expect(nodeRun?.tasks[0]?.taskId).not.toBe(nodeRun?.tasks[1]?.taskId);
+    expect(nodeRun?.outputs).toHaveLength(2);
+    // 兼容字段：第一个任务 id
+    expect(nodeRun?.taskId).toBe(nodeRun?.tasks[0]?.taskId);
+
+    // 任务表同样落两行，且都挂在该 run 上
+    const rows = studioDb
+      .select()
+      .from(tasks)
+      .all()
+      .filter((row) => row.workflowRunId === runId);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.origin === "workflow")).toBe(true);
+
+    // latest-run 重开画布时同样恢复逐任务状态
+    const latest = (
+      (await app.inject({ method: "GET", url: `/api/workflows/${wf.id}/latest-run` })).json() as {
+        run: WorkflowRunView | null;
+      }
+    ).run;
+    expect(latest?.nodes.find((n) => n.nodeId === "multi")?.tasks).toHaveLength(2);
+  }, 30000);
 
   it("取消运行：run 置 canceled，重复取消 409", async () => {
     const created = await app.inject({

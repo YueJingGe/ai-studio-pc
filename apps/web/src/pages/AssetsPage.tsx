@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AssetView } from "@ai-studio/contracts";
+import type { AssetView, AssetWorkflowSource, AssetWorkflowState } from "@ai-studio/contracts";
 import { ArrowUpRight, Download, ListChecks, Plus, Trash2, Waypoints } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -42,6 +42,40 @@ function dayLabel(ts: number): string {
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 }
 
+/**
+ * 工作流产物角标：区分「节点当前产物 / 被替换的旧产物 / 节点已移除 / 工作流已删除」，
+ * 名字与说明收进 title。角标只是辅助标识，统一用中性灰并压暗，避免成排卡片上出现彩色块；
+ * 状态差异交给文字本身，鼠标悬停卡片时才恢复清晰。
+ */
+const WORKFLOW_BADGE: Record<AssetWorkflowState, string> = {
+  active: "工作流",
+  superseded: "工作流 · 旧产物",
+  "node-removed": "工作流 · 历史",
+  "workflow-deleted": "工作流 · 已删除",
+};
+
+function workflowBadgeTitle(source: AssetWorkflowSource | undefined): string {
+  if (!source) return "工作流运行产出的素材";
+  const from = source.name ? `来自工作流「${source.name}」` : "来自已删除的工作流";
+  if (source.state === "active") return from;
+  if (source.state === "superseded") return `${from}，节点已产出更新的产物，这是被替换的旧一版`;
+  if (source.state === "node-removed") return `${from}，产出节点已从画布移除`;
+  return source.name ? `${from}，该工作流已删除` : from;
+}
+
+function WorkflowSourceBadge({ source }: { source?: AssetWorkflowSource }) {
+  const label = WORKFLOW_BADGE[source?.state ?? "active"];
+  return (
+    <span
+      aria-label={`来源：${label}`}
+      title={workflowBadgeTitle(source)}
+      className="pointer-events-none absolute right-2 top-2 z-[6] rounded-md border border-white/10 bg-black/35 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300/80 opacity-70 backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100"
+    >
+      {label}
+    </span>
+  );
+}
+
 export default function AssetsPage() {
   // tab 状态写进 URL：刷新/回退后仍停留在上次的一级 tab 与二级筛选
   const [searchParams, setSearchParams] = useSearchParams();
@@ -58,7 +92,11 @@ export default function AssetsPage() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { data } = useQuery({ queryKey: ["assets"], queryFn: () => api.assets() });
+  // 资产页展示全部产物（含工作流节点产物）；来源角标区分「工作流」产物
+  const { data } = useQuery({
+    queryKey: ["assets", "all"],
+    queryFn: () => api.assets(),
+  });
   // 工作流 tab：按 updatedAt 倒序列出创建过的所有工作流
   const workflowsQuery = useQuery({
     queryKey: ["workflows"],
@@ -132,12 +170,19 @@ export default function AssetsPage() {
     const results = await Promise.allSettled(pending.ids.map((id) => remove(id)));
     const failedIds = pending.ids.filter((_, i) => results[i]?.status === "rejected");
     if (failedIds.length > 0) {
-      // 失败项保留勾选（并回到批量模式），用户可直接重试
+      // 失败项保留勾选（并回到批量模式），用户可直接重试；单项失败时把服务端原因透出来
       setSelected(new Set(failedIds));
       setBatchMode(true);
+      const firstFailure = results.find((r) => r.status === "rejected");
+      const raw =
+        firstFailure?.status === "rejected" && firstFailure.reason instanceof Error
+          ? firstFailure.reason.message
+          : "";
+      // 服务端业务原因（中文）原样透出；网络层错误（Failed to fetch 等）用通用文案
+      const reason = /[\u4e00-\u9fa5]/.test(raw) ? raw : "删除失败，请稍后重试";
       toastError(
         failedIds.length === pending.ids.length
-          ? "删除失败，请稍后重试"
+          ? reason
           : `${failedIds.length} 项删除失败，已保留选中`,
       );
     } else {
@@ -154,6 +199,22 @@ export default function AssetsPage() {
     // 新建只进入空白画布，首次编辑后才真正落库
     navigate("/workflow/new");
   }
+
+  // 删除确认：仍被画布使用（被引用，或仍是画布节点的当前产物）时直接说明原因并禁用确认；
+  // 服务端也会兜底拦截，避免删除后画布节点缺产物。
+  const pendingAssets =
+    pendingDelete?.kind === "asset"
+      ? (data?.assets ?? []).filter((a) => pendingDelete.ids.includes(a.id))
+      : [];
+  const blockedAssets = pendingAssets.filter(
+    (a) => a.usedBy.length > 0 || a.workflow?.state === "active",
+  );
+  const singleBlocked =
+    pendingDelete?.kind === "asset" && pendingDelete.ids.length === 1 && blockedAssets.length === 1;
+  const blockedReason = (asset: AssetView): string =>
+    asset.usedBy.length > 0
+      ? `该素材正被工作流${asset.usedBy.map((n) => `「${n}」`).join("")}引用（画布中的素材块或手工产物），需先在画布中移除引用后才能删除。`
+      : `该素材是工作流「${asset.workflow?.name ?? ""}」的当前节点产物，删除会让画布中该节点缺产物；请先在画布内替换或重新生成，或先删除该工作流。`;
 
   return (
     <div className="h-full overflow-auto">
@@ -372,6 +433,7 @@ export default function AssetsPage() {
                           className="absolute inset-0 z-[5] cursor-pointer"
                         />
                       ) : null}
+                      {a.origin === "workflow" ? <WorkflowSourceBadge source={a.workflow} /> : null}
                       {batchMode ? null : (
                         <CardHoverPanel>
                           <a
@@ -412,17 +474,26 @@ export default function AssetsPage() {
       {pendingDelete ? (
         <ConfirmDialog
           title={
-            pendingDelete.ids.length > 1
-              ? `确认删除所选 ${pendingDelete.ids.length} 项吗？`
-              : pendingDelete.kind === "workflow"
-                ? "确认删除该工作流吗？"
-                : "删除该资产？"
+            singleBlocked
+              ? "该素材仍在使用，无法删除"
+              : pendingDelete.ids.length > 1
+                ? `确认删除所选 ${pendingDelete.ids.length} 项吗？`
+                : pendingDelete.kind === "workflow"
+                  ? "确认删除该工作流吗？"
+                  : "删除该资产？"
           }
           description={
             pendingDelete.kind === "workflow"
-              ? "删除后不可恢复，画布内容将一并清除。"
-              : "删除后不可恢复；若该文件无其他引用将一并清理。"
+              ? "删除后不可恢复，运行历史将一并清除；已产出的素材会保留在资产列表。"
+              : singleBlocked && pendingAssets[0]
+                ? blockedReason(pendingAssets[0])
+                : blockedAssets.length > 0
+                  ? `所选素材中有 ${blockedAssets.length} 项仍被工作流使用（引用或节点产物），将被拦下；其余项删除后不可恢复。`
+                  : pendingDelete.ids.length > 1
+                    ? `删除所选 ${pendingDelete.ids.length} 项后不可恢复；无其他记录使用的文件将一并清理。`
+                    : "删除后不可恢复；若该文件无其他记录使用，将一并清理。"
           }
+          confirmDisabled={singleBlocked}
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => void confirmDelete()}
         />

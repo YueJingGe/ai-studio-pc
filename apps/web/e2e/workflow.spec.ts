@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { deleteTasksByPrompt, deleteWorkflow, waitServer } from "./helpers";
 
+const API = "http://127.0.0.1:8787";
+
 /** 测试造的工作流/任务统一在用例结束后清理，避免污染开发库 */
 const createdWorkflowIds: string[] = [];
 const createdTaskPrompts: string[] = [];
@@ -13,6 +15,29 @@ test.afterEach(async ({ page }) => {
     await deleteWorkflow(page, id);
   }
 });
+
+/** 造一张已完成任务的图片资产（mock 通道），供「从资产选择」用例使用 */
+async function seedImageAsset(page: Page, prompt: string): Promise<void> {
+  const created = await page.request.post(`${API}/api/tasks`, {
+    data: {
+      modelKey: "qwen-image-2.1-pro",
+      provider: "mock",
+      prompt,
+      params: { size: "1K", ratio: "1:1", count: 1 },
+    },
+  });
+  expect(created.ok()).toBeTruthy();
+  const taskId = ((await created.json()) as { task: { id: string } }).task.id;
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(`${API}/api/tasks/${taskId}`);
+        return ((await res.json()) as { task: { status: string } }).task.status;
+      },
+      { timeout: 30000 },
+    )
+    .toBe("succeeded");
+}
 
 /** 每个用例独立建工作流，避免与「最近编辑」的其他数据互相干扰 */
 async function createWorkflow(page: Page): Promise<string> {
@@ -92,19 +117,21 @@ test("工作流画布：动作模仿块无连接时给出输入槽与置灰运�
   await page.goto(`/workflow/${id}`);
 
   const node = page.locator(".react-flow__node");
-  // 初始态：两个必需输入槽 + 参考站同款提示文案
+  // 初始态：两个必需输入槽 + 从资产选择入口 + 参考站同款提示文案
   await expect(node.getByRole("button", { name: "视频上传" })).toBeVisible();
   await expect(node.getByRole("button", { name: "图生视频" })).toBeVisible();
-  // 视频块只做这两项，不混入图片块的入口
+  await expect(node.getByRole("button", { name: "从资产选择" })).toBeVisible();
+  // 视频块不混入图片块的专属入口
   await expect(node.getByRole("button", { name: "参考图生图" })).toHaveCount(0);
   await expect(node.getByRole("button", { name: "图片上传" })).toHaveCount(0);
   await expect(
     node.getByText("动作模仿不支持提示词输入，请连接「模仿视频」和「图片」运行"),
   ).toBeVisible();
-  // 缺输入时运行按钮置灰（无障碍名来自 title），且不出现「0 ×1」
+  // 缺输入时运行按钮置灰（无障碍名来自 title），且免费模型不展示价格
   const runButton = node.locator('button[title="缺少必需输入，先连接素材"]');
   await expect(runButton).toBeDisabled();
-  await expect(node.getByText("0 ×1")).toHaveCount(0);
+  await expect(runButton).toHaveText("↑");
+  await expect(node.getByTitle(/单价/)).toHaveCount(0);
   // 无产物时参数条紧贴卡片上方（-48px）
   await expect(node.locator(".z-20.w-max")).toHaveCSS("top", "-48px");
   // 下载常驻参数条右端，无产物时置灰占位
@@ -154,16 +181,20 @@ test("工作流画布：添加节点、连线并运行到成功产物", async ({
   await addMenu.getByRole("menuitem", { name: /图片块/ }).click();
   const imageNode = page.locator(".react-flow__node").filter({ hasText: "图片块" });
   await expect(imageNode).toBeVisible();
-  // 图片块底部只留「图片上传 / 参考图生图」两项
+  // 图片块底部：图片上传 / 参考图生图 / 从资产选择
   await expect(imageNode.getByRole("button", { name: "图片上传" })).toBeVisible();
   await expect(imageNode.getByRole("button", { name: "参考图生图" })).toBeVisible();
+  await expect(imageNode.getByRole("button", { name: "从资产选择" })).toBeVisible();
   await expect(imageNode.getByRole("button", { name: "风格化转绘" })).toHaveCount(0);
   await expect(imageNode.getByRole("button", { name: "视频上传" })).toHaveCount(0);
 
   // 空提示词且无参考内容：运行按钮置灰不可点，tooltip 说明原因（对齐参考站）
   const emptyRun = imageNode.locator('button[title="提示词不能为空"]');
   await expect(emptyRun).toBeDisabled();
-  await expect(imageNode.getByText(/×1/)).toHaveCount(0);
+  // 价格、数量、发送按钮三段分开展示
+  await expect(imageNode.getByTitle(/单价/)).toBeVisible();
+  await expect(imageNode.getByRole("group", { name: "生成数量" })).toBeVisible();
+  await expect(emptyRun).toHaveText("↑");
 
   // 输入框有独立底色，与卡片/素材入口的底色区分开
   const promptBox = imageNode.locator("[data-prompt-box]");
@@ -191,14 +222,110 @@ test("工作流画布：添加节点、连线并运行到成功产物", async ({
   // 自动保存后再运行（页面内 startRun 会先落盘）
   await expect(page.getByText("已保存")).toBeVisible({ timeout: 15000 });
 
-  await imageNode.getByRole("button", { name: /×1/ }).click();
+  await imageNode.getByRole("button", { name: "运行" }).click();
   await expect(imageNode.getByAltText("生成结果").first()).toBeVisible({ timeout: 30000 });
-  // 有产物后 hover 才出「替换 / 下载」胶囊，素材入口槽位自动收起
-  await expect(imageNode.getByRole("button", { name: "替换" })).toHaveCount(1);
-  await expect(imageNode.getByRole("button", { name: "图片上传" })).toHaveCount(0);
-  await expect(imageNode.getByRole("button", { name: "参考图生图" })).toHaveCount(0);
-  // 出现胶囊时参数条上移一层（-80px），两者不重叠
-  await expect(imageNode.locator(".z-20.w-max")).toHaveCSS("top", "-80px");
+  // 产物常驻编辑区下方：提示词、参数条、素材入口都保留，生成块不再出现「替换」胶囊
+  await expect(promptBox).toBeVisible();
+  await expect(imageNode.locator(".z-20.w-max")).toBeVisible();
+  await expect(imageNode.getByRole("button", { name: "图片上传" })).toBeVisible();
+  await expect(imageNode.getByRole("button", { name: "参考图生图" })).toBeVisible();
+  await expect(imageNode.getByRole("button", { name: /^替换/ })).toHaveCount(0);
+  // 几何关系：产物在输入框下方
+  const promptAfter = await promptBox.boundingBox();
+  const resultAfter = await imageNode.getByAltText("生成结果").first().boundingBox();
+  if (!promptAfter || !resultAfter) throw new Error("产物或输入框未渲染");
+  expect(resultAfter.y).toBeGreaterThanOrEqual(promptAfter.y + promptAfter.height);
+});
+
+test("工作流画布：运行后自动重新拉取模型额度，不用整页刷新", async ({ page }) => {
+  await waitServer(page);
+  const id = await createWorkflow(page);
+  const prompt = `E2E 额度刷新 ${Date.now()}`;
+  createdTaskPrompts.push(prompt);
+  // 预置单节点图：省掉添加/连线交互，本用例只关心额度刷新时机
+  const patched = await page.request.patch(`${API}/api/workflows/${id}`, {
+    data: {
+      graph: {
+        nodes: [
+          {
+            id: "node-quota",
+            position: { x: 160, y: 160 },
+            data: {
+              kind: "image",
+              prompt,
+              modelKey: "qwen-image-2.1-pro",
+              params: { size: "1K", ratio: "1:1", count: 1 },
+            },
+          },
+        ],
+        edges: [],
+      },
+    },
+  });
+  expect(patched.ok()).toBeTruthy();
+
+  let modelsCalls = 0;
+  page.on("request", (r) => {
+    if (r.url().includes("/api/models")) modelsCalls += 1;
+  });
+
+  await page.goto(`/workflow/${id}`);
+  const node = page.locator(".react-flow__node").first();
+  await expect(node.locator('button[aria-haspopup="listbox"]')).toBeVisible();
+  await page.waitForTimeout(500);
+  const baseline = modelsCalls;
+  expect(baseline).toBeGreaterThan(0);
+
+  await node.getByRole("button", { name: "运行" }).click();
+  await expect(node.getByAltText("生成结果").first()).toBeVisible({ timeout: 30000 });
+  // 额度在服务端建任务时扣、失败时退回：运行推进与结束都要重新拉模型列表
+  await expect.poll(() => modelsCalls).toBeGreaterThan(baseline);
+});
+
+test("工作流画布：从资产列表重进时恢复已生成产物", async ({ page }) => {
+  await waitServer(page);
+  const prompt = `E2E 恢复产物 ${Date.now()}`;
+  createdTaskPrompts.push(prompt);
+  const name = `E2E 恢复工作流 ${Date.now()}`;
+  const created = await page.request.post(`${API}/api/workflows`, { data: { name } });
+  expect(created.ok()).toBeTruthy();
+  const id = ((await created.json()) as { workflow: { id: string } }).workflow.id;
+  createdWorkflowIds.push(id);
+  const patched = await page.request.patch(`${API}/api/workflows/${id}`, {
+    data: {
+      graph: {
+        nodes: [
+          {
+            id: "img",
+            position: { x: 160, y: 140 },
+            data: {
+              kind: "image",
+              prompt,
+              modelKey: "qwen-image-2.1-pro",
+              params: { size: "1K", ratio: "1:1", count: 1 },
+            },
+          },
+        ],
+        edges: [],
+      },
+    },
+  });
+  expect(patched.ok()).toBeTruthy();
+
+  await page.goto(`/workflow/${id}`);
+  const node = page.locator(".react-flow__node").filter({ hasText: "图片块" });
+  await node.getByRole("button", { name: "运行" }).click();
+  await expect(node.getByAltText("生成结果").first()).toBeVisible({ timeout: 30000 });
+
+  // 整页离开（内存 store 清空），从资产页工作流列表重新进入
+  await page.goto("/assets?tab=workflow");
+  await page.getByRole("button", { name, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/workflow/${id}$`));
+  const reopened = page.locator(".react-flow__node").filter({ hasText: "图片块" });
+  await expect(reopened.getByAltText("生成结果").first()).toBeVisible({ timeout: 15000 });
+  // 编辑区与参数条常驻，产物仍在输入区下方
+  await expect(reopened.locator("[data-prompt-box]")).toBeVisible();
+  await expect(reopened.locator(".z-20.w-max")).toBeVisible();
 });
 
 test("工作流画布：参数条宽度随内容撑开且不折行", async ({ page }) => {
@@ -232,6 +359,17 @@ test("工作流画布：参数条宽度随内容撑开且不折行", async ({ pa
   const card = node.locator(".rounded-2xl").first();
   await expect(bar).toBeVisible();
 
+  // 参数条里的模型下拉与 AI 生成页一致：瓦片 / 名称 / 标签 / 描述 / 额度
+  await node.getByRole("button", { name: /Wan 3.0 Video/ }).click();
+  const listbox = node.getByRole("listbox", { name: "选择模型" });
+  await expect(listbox).toBeVisible();
+  await expect(listbox.getByRole("option", { name: /Wan2.2-I2V-Flash/ })).toBeVisible();
+  await expect(listbox.getByText("首帧生视频，更快更省")).toBeVisible();
+  await expect(listbox.getByText(/剩 \d+ \/ 共 \d+ 秒/).first()).toBeVisible();
+  // 再点一次触发器收起下拉，避免遮住后续几何断言
+  await node.getByRole("button", { name: /Wan 3.0 Video/ }).click();
+  await expect(listbox).toHaveCount(0);
+
   const barBox = await bar.boundingBox();
   const cardBox = await card.boundingBox();
   if (!barBox || !cardBox) throw new Error("参数条未渲染");
@@ -246,6 +384,52 @@ test("工作流画布：参数条宽度随内容撑开且不折行", async ({ pa
   }
 });
 
+test("工作流画布：模型下拉可用滚轮滚动，不会缩放画布", async ({ page }) => {
+  await waitServer(page);
+  const id = await createWorkflow(page);
+  const patched = await page.request.patch(`${API}/api/workflows/${id}`, {
+    data: {
+      graph: {
+        nodes: [
+          {
+            id: "video",
+            position: { x: 120, y: 160 },
+            data: {
+              kind: "video",
+              prompt: "让画面中的两位人物自然互动，镜头缓慢推进",
+              modelKey: "wan30-mock",
+              params: { size: "720P", ratio: "自适应", count: 1, duration: 5, audio: true },
+            },
+          },
+        ],
+        edges: [],
+      },
+    },
+  });
+  expect(patched.ok()).toBeTruthy();
+  await page.goto(`/workflow/${id}`);
+
+  const node = page.locator(".react-flow__node");
+  await node.getByRole("button", { name: /Wan 3.0 Video/ }).click();
+  const listbox = node.getByRole("listbox", { name: "选择模型" });
+  await expect(listbox).toBeVisible();
+  // 列表内容超出面板高度，才有可滚动的空间
+  expect(await listbox.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+
+  const viewportTransform = () =>
+    page.locator(".react-flow__viewport").evaluate((el) => (el as HTMLElement).style.transform);
+  const before = await viewportTransform();
+
+  const box = await listbox.boundingBox();
+  if (!box) throw new Error("模型下拉未渲染");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 240);
+
+  // 滚轮滚动的是面板自身（nowheel），不是画布缩放
+  await expect.poll(async () => listbox.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(viewportTransform).toBe(before);
+});
+
 test("工作流：侧栏入口进入空白草稿，不复用上次编辑", async ({ page }) => {
   await waitServer(page);
   // 先造一条已有工作流：入口不应再自动打开它
@@ -256,6 +440,124 @@ test("工作流：侧栏入口进入空白草稿，不复用上次编辑", async
   await expect(page).toHaveURL(/\/workflow\/new$/);
   await expect(page.getByText("今天要创作些什么？")).toBeVisible();
   await expect(page.getByRole("button", { name: "未命名工作流", exact: true })).toBeVisible();
+});
+
+test("工作流画布：从资产选择直接作为当前块产物", async ({ page }) => {
+  await waitServer(page);
+  const prompt = `E2E 资产选择 ${Date.now()}`;
+  createdTaskPrompts.push(prompt);
+  await seedImageAsset(page, prompt);
+
+  const id = await createWorkflow(page);
+  await page.goto(`/workflow/${id}`);
+  await page.getByRole("button", { name: "添加一个节点块" }).click();
+  await page.getByRole("menuitem", { name: /图片块/ }).click();
+  const imageNode = page.locator(".react-flow__node").filter({ hasText: "图片块" });
+  await expect(imageNode).toBeVisible();
+
+  await imageNode.getByRole("button", { name: "从资产选择" }).click();
+  const dialog = page.getByRole("dialog", { name: "从资产选择" });
+  await expect(dialog).toBeVisible();
+  const assetButton = dialog.getByRole("button", { name: /选择资产/ }).first();
+  await expect(assetButton).toBeVisible();
+  // 资产预览按素材自身比例完整展示（不裁切/不压扁）
+  await expect(dialog.locator("img[alt='资产预览']").first()).toHaveCSS("object-fit", "contain");
+  await assetButton.click();
+  await expect(dialog).toHaveCount(0);
+
+  // 选中后直接成为该块产物：不新建参考素材节点、不连参考线；编辑区常驻，产物在下方
+  await expect(imageNode.getByAltText("生成结果")).toBeVisible();
+  await expect(imageNode.locator("[data-prompt-box]")).toBeVisible();
+  await expect(page.getByText("参考图", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(0);
+});
+
+test("工作流画布：手工产物常驻输入区下方，不再出现替换胶囊", async ({ page }) => {
+  await waitServer(page);
+  const id = await createWorkflow(page);
+  const manualUrl = "/static/mock/mock-2.svg";
+  // 直接造一个带手工产物的图片块（图片上传 / 从资产选择后的持久化形态）
+  await page.request.patch(`${API}/api/workflows/${id}`, {
+    data: {
+      graph: {
+        nodes: [
+          {
+            id: "img",
+            position: { x: 40, y: 80 },
+            data: {
+              kind: "image",
+              prompt: "一只橘猫在草地上奔跑，电影感，浅景深",
+              modelKey: "qwen-image-2.1-pro",
+              params: { size: "1K", ratio: "1:1", count: 1 },
+              manualOutputs: [manualUrl],
+            },
+          },
+        ],
+        edges: [],
+      },
+    },
+  });
+  await page.goto(`/workflow/${id}`);
+  const imageNode = page.locator(".react-flow__node").filter({ hasText: "图片块" });
+
+  // 编辑区与素材入口常驻，产物在输入区下方；生成块没有 hover「替换」胶囊
+  await expect(imageNode.getByAltText("生成结果")).toHaveAttribute("src", manualUrl);
+  await expect(imageNode.locator("[data-prompt-box]")).toBeVisible();
+  await expect(imageNode.getByRole("button", { name: "图片上传" })).toBeVisible();
+  await expect(imageNode.getByRole("button", { name: "从资产选择" })).toBeVisible();
+  await expect(imageNode.getByRole("button", { name: /^替换/ })).toHaveCount(0);
+
+  // 下载入口在参数条右端，指向当前产物
+  await expect(imageNode.locator('a[title="下载产物"]')).toHaveAttribute("href", manualUrl);
+
+  const prompt = await imageNode.locator("[data-prompt-box]").boundingBox();
+  const result = await imageNode.getByAltText("生成结果").boundingBox();
+  if (!prompt || !result) throw new Error("产物或输入框未渲染");
+  expect(result.y).toBeGreaterThanOrEqual(prompt.y + prompt.height);
+});
+
+test("工作流画布：上游图片块连线未运行时，视频块不再误报缺首帧", async ({ page }) => {
+  await waitServer(page);
+  const id = await createWorkflow(page);
+  const patched = await page.request.patch(`http://127.0.0.1:8787/api/workflows/${id}`, {
+    data: {
+      graph: {
+        nodes: [
+          {
+            id: "i1",
+            position: { x: -340, y: 120 },
+            data: {
+              kind: "image",
+              prompt: "一只橘猫在窗台上",
+              modelKey: "z-image-turbo",
+              params: { size: "1K", ratio: "3:4", count: 1 },
+            },
+          },
+          {
+            id: "v1",
+            position: { x: 140, y: 120 },
+            data: {
+              kind: "video",
+              prompt: "镜头缓慢推近",
+              modelKey: "wan22-i2v-flash",
+              params: { size: "720P", ratio: "自适应", count: 1, duration: 5, audio: false },
+            },
+          },
+        ],
+        edges: [{ id: "e1", source: "i1", target: "v1" }],
+      },
+    },
+  });
+  expect(patched.ok()).toBeTruthy();
+  await page.goto(`/workflow/${id}`);
+
+  const videoNode = page.locator(".react-flow__node").filter({ hasText: "视频块" });
+  // 上游图片块还没有产物，但连线已存在：首帧已算连接，不能提示缺输入
+  await expect(videoNode.getByText(/缺少必需输入/)).toHaveCount(0);
+  await expect(videoNode.getByRole("button", { name: "运行" })).toBeEnabled();
+  // 图片块有提示词也可直接运行，不需要先跑一次才能点亮视频块
+  const imageNode = page.locator(".react-flow__node").filter({ hasText: "图片块" });
+  await expect(imageNode.getByRole("button", { name: "运行" })).toBeEnabled();
 });
 
 test("工作流画布：视频块输入齐备后，输入框下方留出呼吸区", async ({ page }) => {
@@ -307,12 +609,18 @@ test("工作流画布：视频块输入齐备后，输入框下方留出呼吸�
   await page.goto(`/workflow/${id}`);
 
   const node = page.locator(".react-flow__node").filter({ hasText: "视频块" });
-  // 两个必需输入都接上：槽位与产物都不显示，卡片只剩标题 + 输入框
+  // 两个必需输入都接上且没有产物：槽位收起，卡片只剩标题 + 输入框
   await expect(node.locator("[data-prompt-box]")).toBeVisible();
   await expect(node.getByRole("button", { name: "视频上传" })).toHaveCount(0);
   await expect(node.getByRole("button", { name: "图生视频" })).toHaveCount(0);
   // 输入齐备后不再提示缺输入（提示只在缺输入时占位）
   await expect(node.getByText("动作模仿不支持提示词输入")).toHaveCount(0);
+
+  // 参考素材块保留 hover「替换 / 下载」胶囊（只保留在这类节点上）
+  const refNode = page.locator(".react-flow__node").filter({ hasText: "参考图" });
+  await refNode.locator(".rounded-2xl").first().hover();
+  await expect(refNode.getByRole("button", { name: "替换" })).toBeVisible();
+  await expect(refNode.getByRole("link", { name: "下载" })).toBeVisible();
 
   // 输入框下沿到卡片下沿至少 10px：内容不贴着卡片边缘，看着不压迫
   // 画布 fitView 有缩放动画，轮询到动画结束再断言几何，避免缩放中途把间距量小
@@ -324,4 +632,105 @@ test("工作流画布：视频块输入齐备后，输入框下方留出呼吸�
       return Math.round(card.y + card.height - (box.y + box.height));
     })
     .toBeGreaterThanOrEqual(10);
+});
+
+test("工作流：发布成功后跳转到资产-工作流列表", async ({ page }) => {
+  await waitServer(page);
+  const id = await createWorkflow(page);
+  const detail = await page.request.get(`${API}/api/workflows/${id}`);
+  const { workflow } = (await detail.json()) as { workflow: { name: string } };
+  await page.request.patch(`${API}/api/workflows/${id}`, {
+    data: {
+      graph: {
+        nodes: [
+          {
+            id: "img",
+            position: { x: 140, y: 160 },
+            data: {
+              kind: "image",
+              prompt: "发布跳转用例",
+              modelKey: "qwen-image-2.1-pro",
+              params: { size: "1K", ratio: "1:1", count: 1 },
+            },
+          },
+        ],
+        edges: [],
+      },
+    },
+  });
+
+  await page.goto(`/workflow/${id}`);
+  await page.getByRole("button", { name: "发布", exact: true }).click();
+
+  // 发布即离开编辑器，落在资产页的工作流 tab
+  await expect(page).toHaveURL(/\/assets\?tab=workflow/);
+  await expect(page.getByRole("button", { name: "工作流", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // 列表里能看到刚发布的条目，并且带着已发布徽标
+  const card = page.getByRole("button", { name: workflow.name, exact: true });
+  await expect(card).toBeVisible();
+  await expect(page.getByText("已发布").first()).toBeVisible();
+});
+
+test("工作流：已发布画布只读，取消发布后恢复编辑", async ({ page }) => {
+  await waitServer(page);
+  const id = await createWorkflow(page);
+  const graphOf = (prompt: string) => ({
+    nodes: [
+      {
+        id: "img",
+        position: { x: 140, y: 160 },
+        data: {
+          kind: "image",
+          prompt,
+          modelKey: "qwen-image-2.1-pro",
+          params: { size: "1K", ratio: "1:1", count: 1 },
+        },
+      },
+    ],
+    edges: [],
+  });
+  const saved = await page.request.patch(`${API}/api/workflows/${id}`, {
+    data: { graph: graphOf("发布前的提示词") },
+  });
+  expect(saved.ok()).toBeTruthy();
+  const published = await page.request.patch(`${API}/api/workflows/${id}`, {
+    data: { status: "published" },
+  });
+  expect(published.ok()).toBeTruthy();
+
+  // 服务端硬拦：已发布时普通保存不能改图
+  const blocked = await page.request.patch(`${API}/api/workflows/${id}`, {
+    data: { graph: graphOf("偷偷改掉") },
+  });
+  expect(blocked.status()).toBe(400);
+  expect(((await blocked.json()) as { code: string }).code).toBe("WORKFLOW_LOCKED");
+
+  await page.goto(`/workflow/${id}`);
+  const node = page.locator(".react-flow__node").filter({ hasText: "图片块" });
+  const prompt = node.locator("[data-node-prompt]");
+  await expect(prompt).toHaveAttribute("readonly", "");
+  // 编辑入口全部隐藏：节点运行、素材入口、左侧添加节点
+  await expect(node.getByRole("button", { name: "运行" })).toHaveCount(0);
+  await expect(node.getByRole("button", { name: "图片上传" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "添加节点" })).toHaveCount(0);
+  // 只读只限制编辑，不限制执行：整图运行仍可用
+  await expect(page.getByRole("button", { name: "运行工作流" })).toBeVisible();
+
+  // 取消发布后恢复编辑
+  await page.getByText("已发布", { exact: true }).click();
+  await page.getByRole("menuitem", { name: "取消发布并编辑" }).click();
+  await expect(prompt).not.toHaveAttribute("readonly", "");
+  await prompt.fill("取消发布后的新提示词");
+  await expect
+    .poll(async () => {
+      const res = await page.request.get(`${API}/api/workflows/${id}`);
+      const body = (await res.json()) as {
+        workflow: { graph: { nodes: { data: { prompt?: string } }[] } };
+      };
+      return body.workflow.graph.nodes[0]?.data.prompt;
+    })
+    .toBe("取消发布后的新提示词");
 });

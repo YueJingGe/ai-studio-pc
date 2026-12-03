@@ -1,7 +1,7 @@
 import type { NodeProps } from "@xyflow/react";
 import { Film, Image as ImageIcon } from "lucide-react";
 import type { UploadBlockData } from "@ai-studio/contracts";
-import type { BlockNode } from "../store/workflowStore";
+import { useWorkflowReadOnly, type BlockNode } from "../store/workflowStore";
 import { useWorkflowActions } from "../context";
 import { BlockActions } from "./BlockActions";
 import { BlockShell } from "./BlockShell";
@@ -11,6 +11,8 @@ import { VideoSurface } from "./VideoControls";
 export function UploadBlock({ id, data, selected }: NodeProps<BlockNode>) {
   const block = data as UploadBlockData;
   const { replaceUpload } = useWorkflowActions();
+  // 已发布只读：素材只能查看与下载，不能替换
+  const readOnly = useWorkflowReadOnly();
   const isVideo = block.mediaKind === "video";
   return (
     <BlockShell
@@ -29,7 +31,7 @@ export function UploadBlock({ id, data, selected }: NodeProps<BlockNode>) {
       actions={
         <BlockActions
           downloadUrl={block.url}
-          onReplace={() => replaceUpload(id, block.mediaKind)}
+          {...(readOnly ? {} : { onReplace: () => replaceUpload(id, block.mediaKind) })}
         />
       }
     >

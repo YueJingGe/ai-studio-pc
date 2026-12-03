@@ -52,7 +52,7 @@ export function Toaster() {
             )}
           >
             <Icon size={15} className={success ? "text-emerald-400" : "text-red-400"} />
-            <span>{t.text}</span>
+            <span className="max-w-[560px] break-words">{t.text}</span>
             <button
               type="button"
               aria-label="关闭提示"

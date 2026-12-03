@@ -30,6 +30,8 @@ interface RefPayload {
   kind?: "video";
   /** 错误提示里点明模型名（如未开通时提示「Wan 3.0 Video」） */
   modelKey?: string;
+  /** 本次下发的随机种子：落库后可直接核验多图任务是否用了不同 seed */
+  seed?: number;
 }
 
 /** 按文件头识别图片真实格式：扩展名可能与内容不符（改过后缀/导出异常），必须以内容为准 */
@@ -100,6 +102,18 @@ const WAN26_SIZE_MAP: Record<string, Record<string, string>> = {
 export function pixelsFor(size: string, ratio: string, table: "qwen" | "wan26" = "qwen"): string {
   const map = table === "wan26" ? WAN26_SIZE_MAP : SIZE_MAP;
   return map[size]?.[ratio] ?? (table === "wan26" ? "1280*1280" : "1024*1024");
+}
+
+/**
+ * 任务级随机种子：同一任务重试可复现，不同任务（count 拆出来的多图）才会得到不同画面。
+ * 之前所有图片任务共用确定值 seed，相同提示词下多图会产出几乎一模一样的图。
+ */
+export function seedForTask(taskId: string): number {
+  let hash = 0;
+  for (let i = 0; i < taskId.length; i += 1) {
+    hash = (hash * 31 + taskId.charCodeAt(i)) % 2147483647;
+  }
+  return hash;
 }
 
 interface SubmitResponse {
@@ -241,7 +255,7 @@ export class DashScopeProvider implements ProviderAdapter {
       );
     if (opts.opaquePngOnly && pngHasAlpha(buf)) {
       throw new Error(
-        "首帧带透明背景：万相图生视频不支持 PNG 透明通道，请在素材区重新上传（会自动铺白底）或改用白底图片",
+        "首帧带透明背景：万相图生视频不支持 PNG 透明通道，请先导出为白底 JPG/PNG 再上传",
       );
     }
     return `data:${mime};base64,${buf.toString("base64")}`;
@@ -256,6 +270,7 @@ export class DashScopeProvider implements ProviderAdapter {
   private videoBody(
     input: CreateTaskInput & { taskId: string },
     entry: ModelRegistryEntry,
+    seed: number,
   ): unknown {
     if (entry.videoApi === "wan30") {
       const media = (input.refMedia ?? []).map((m) => {
@@ -275,6 +290,7 @@ export class DashScopeProvider implements ProviderAdapter {
           audio: input.params.audio ?? true,
           prompt_extend: false,
           watermark: false,
+          seed,
         },
       };
     }
@@ -291,6 +307,7 @@ export class DashScopeProvider implements ProviderAdapter {
         duration: input.params.duration ?? entry.params.durations?.[0] ?? 5,
         prompt_extend: false,
         watermark: false,
+        seed,
       },
     };
   }
@@ -300,7 +317,8 @@ export class DashScopeProvider implements ProviderAdapter {
     entry: ModelRegistryEntry,
   ): Promise<ProviderRef> {
     if (!entry.videoApi) throw new Error(`${entry.name} 暂无视频调用协议`);
-    const body = this.videoBody(input, entry);
+    const seed = seedForTask(input.taskId);
+    const body = this.videoBody(input, entry, seed);
     const { status, json } = await this.apiJsonWithRetry<SubmitResponse>(
       "POST",
       "/api/v1/services/aigc/video-generation/video-synthesis",
@@ -323,6 +341,7 @@ export class DashScopeProvider implements ProviderAdapter {
       remoteTaskId,
       kind: "video",
       modelKey: input.modelKey,
+      seed,
     };
     return { provider: this.name, ref: JSON.stringify(payload) };
   }
@@ -334,14 +353,18 @@ export class DashScopeProvider implements ProviderAdapter {
     for (const u of input.refImages ?? []) content.push({ image: this.toDataUri(u) });
     if (input.prompt) content.push({ text: input.prompt });
     if (content.length === 0) throw new Error("提示词与参考图至少提供一项");
+    const count = Math.max(1, input.params.count);
+    // 单张任务用 taskId 派生的稳定种子（工作流逐张可复现、多图互不相同）；
+    // 一次要 n>1 张时不传 seed：整批共享同一个种子会让多张图变成同一张
+    const seed = count > 1 ? undefined : seedForTask(input.taskId);
     const body = {
       model: providerModelFor(input.modelKey),
       input: { messages: [{ role: "user", content }] },
       parameters: {
         size: pixelsFor(input.params.size, input.params.ratio, entry?.sizeTable ?? "qwen"),
-        n: input.params.count,
+        n: count,
         prompt_extend: false,
-        seed: 42,
+        ...(seed === undefined ? {} : { seed }),
       },
     };
     const path = "/api/v1/services/aigc/multimodal-generation/generation";
@@ -369,7 +392,7 @@ export class DashScopeProvider implements ProviderAdapter {
       for (let i = 0; i < images.length; i += 1) {
         outputs.push(await this.download(images[i] as string, `${input.taskId}-${i}.png`));
       }
-      return { taskId: input.taskId, remoteTaskId: null, outputs, modelKey: input.modelKey };
+      return { taskId: input.taskId, remoteTaskId: null, outputs, modelKey: input.modelKey, seed };
     };
 
     // wan2.6 新协议官方推荐同步；同步失败再回退异步
@@ -384,7 +407,7 @@ export class DashScopeProvider implements ProviderAdapter {
       );
       const remoteTaskId = json.output?.task_id;
       if (status === 200 && remoteTaskId)
-        return toRef({ taskId: input.taskId, remoteTaskId, modelKey: input.modelKey });
+        return toRef({ taskId: input.taskId, remoteTaskId, modelKey: input.modelKey, seed });
       failures.push(
         friendlyDashScopeError("submit", {
           status,
@@ -428,6 +451,7 @@ export class DashScopeProvider implements ProviderAdapter {
       taskId: input.taskId,
       remoteTaskId: remoteTaskId as string,
       modelKey: input.modelKey,
+      seed,
     });
   }
 

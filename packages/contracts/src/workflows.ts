@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ProviderKey } from "./common.js";
+import { TaskStatus } from "./tasks.js";
 
 /** 画布块类型：文本/图片/视频/本地上传（模板块 M4 里程碑再扩） */
 export const WorkflowNodeKind = z.enum(["text", "image", "video", "upload"]);
@@ -31,6 +32,11 @@ export const ImageBlockData = z.object({
   prompt: z.string().max(20000),
   modelKey: z.string().min(1),
   params: ImageBlockParams,
+  /**
+   * 手工产物：用「替换 → 图片上传 / 从资产选择」直接指定的图片。
+   * 存在时优先展示并作为下游输入，运行时跳过模型调用（不扣额度）。
+   */
+  manualOutputs: z.array(z.string()).optional(),
 });
 export type ImageBlockData = z.infer<typeof ImageBlockData>;
 export const VideoBlockData = z.object({
@@ -38,6 +44,8 @@ export const VideoBlockData = z.object({
   prompt: z.string().max(20000),
   modelKey: z.string().min(1),
   params: VideoBlockParams,
+  /** 手工产物：用「替换 → 视频上传 / 从资产选择」直接指定的视频，语义同图片块 */
+  manualOutputs: z.array(z.string()).optional(),
 });
 export type VideoBlockData = z.infer<typeof VideoBlockData>;
 export const UploadBlockData = z.object({
@@ -104,13 +112,7 @@ export const WorkflowTemplate = z.object({
 });
 export type WorkflowTemplate = z.infer<typeof WorkflowTemplate>;
 
-export const WorkflowRunStatus = z.enum([
-  "queued",
-  "running",
-  "succeeded",
-  "failed",
-  "canceled",
-]);
+export const WorkflowRunStatus = z.enum(["queued", "running", "succeeded", "failed", "canceled"]);
 export type WorkflowRunStatus = z.infer<typeof WorkflowRunStatus>;
 
 export const TERMINAL_WORKFLOW_RUN_STATUSES: readonly WorkflowRunStatus[] = [
@@ -129,11 +131,28 @@ export const WorkflowNodeRunStatus = z.enum([
 ]);
 export type WorkflowNodeRunStatus = z.infer<typeof WorkflowNodeRunStatus>;
 
+/**
+ * 节点内单个生成任务：多图/多条按任务拆分后，前端可逐张展示真实状态。
+ * outputs 为该任务自己的产物（当前每个任务只产出一张图/一条视频）。
+ */
+export const WorkflowNodeTaskView = z.object({
+  taskId: z.string(),
+  status: TaskStatus,
+  outputs: z.array(z.string()),
+  error: z.string().nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+export type WorkflowNodeTaskView = z.infer<typeof WorkflowNodeTaskView>;
+
 export const WorkflowNodeRunView = z.object({
   nodeId: z.string(),
   status: WorkflowNodeRunStatus,
+  /** 兼容字段：第一个任务 id（多任务时用于历史行/旧前端） */
   taskId: z.string().nullable(),
   outputs: z.array(z.string()),
+  /** 逐任务状态；旧运行记录缺该字段时为空数组 */
+  tasks: z.array(WorkflowNodeTaskView).default([]),
   error: z.string().nullable(),
   updatedAt: z.number(),
 });

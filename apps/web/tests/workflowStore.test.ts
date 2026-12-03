@@ -148,4 +148,64 @@ describe("workflowStore", () => {
     expect(at(state().nodes, 0).type).toBe("upload");
     expect(state().saveState).toBe("dirty");
   });
+
+  it("已发布只读：写操作被忽略，选中/改名仍可用，取消发布后恢复编辑", () => {
+    state().load({ ...VIEW, status: "published" });
+    const textNode: BlockNode = {
+      id: "t1",
+      type: "text",
+      position: { x: 0, y: 0 },
+      data: { kind: "text", text: "原文" },
+    };
+    const imageNode: BlockNode = {
+      id: "i1",
+      type: "image",
+      position: { x: 300, y: 0 },
+      data: {
+        kind: "image",
+        prompt: "",
+        modelKey: IMAGE_MODEL.modelKey,
+        params: { size: "2K", ratio: "16:9", count: 1 },
+      },
+    };
+    useWorkflowStore.setState({
+      nodes: [textNode, imageNode],
+      edges: [{ id: "e1", source: "t1", target: "i1" }],
+    });
+
+    // 新增/改数据/连线/删边/移动/删除全部不生效
+    expect(state().addNode("text", { x: 0, y: 0 })).toBe("");
+    state().updateData("t1", (d) => (d.kind === "text" ? { ...d, text: "改掉" } : d));
+    state().connect({ source: "i1", target: "t1", sourceHandle: null, targetHandle: null });
+    state().removeEdge("e1");
+    state().onNodesChange(
+      new NodeChangeset<BlockNode>([
+        { id: "t1", type: "position", position: { x: 99, y: 99 }, dragging: false },
+      ]),
+    );
+    state().onNodesChange(new NodeChangeset<BlockNode>([{ id: "t1", type: "remove" }]));
+
+    expect(state().nodes.map((n) => n.id)).toEqual(["t1", "i1"]);
+    expect(state().edges).toHaveLength(1);
+    const text = at(state().nodes, 0).data;
+    expect(text.kind === "text" ? text.text : null).toBe("原文");
+    expect(at(state().nodes, 0).position).toEqual({ x: 0, y: 0 });
+    expect(state().dirty).toBe(false);
+
+    // 只读仍可点选高亮（展示需要）
+    state().onNodesChange(
+      new NodeChangeset<BlockNode>([{ id: "t1", type: "select", selected: true }]),
+    );
+    expect(at(state().nodes, 0).selected).toBe(true);
+
+    // 改名不影响发布态
+    state().setName("新名字");
+    expect(state().workflow?.status).toBe("published");
+
+    // 取消发布后恢复编辑
+    state().setStatus("draft");
+    state().updateData("t1", (d) => (d.kind === "text" ? { ...d, text: "改掉" } : d));
+    const next = at(state().nodes, 0).data;
+    expect(next.kind === "text" ? next.text : null).toBe("改掉");
+  });
 });

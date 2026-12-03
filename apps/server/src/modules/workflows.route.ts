@@ -12,11 +12,16 @@ import { desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { workflowNodeRuns, workflowRuns, workflows } from "../db/schema.js";
 import type { InProcessQueue } from "../engine/queue.js";
-import { ancestorsOf, validateWorkflowGraph, validateWorkflowStructure } from "../engine/workflow/graph.js";
+import {
+  ancestorsOf,
+  validateWorkflowGraph,
+  validateWorkflowStructure,
+} from "../engine/workflow/graph.js";
 import {
   cancelWorkflowRun,
   getWorkflowRunView,
   hasActiveRun,
+  latestWorkflowRunView,
   listWorkflowRuns,
   startWorkflowRun,
 } from "../engine/workflow/run.js";
@@ -92,7 +97,13 @@ export function workflowsRoute(app: FastifyInstance, deps: WorkflowsDeps): void 
     }
     const template = parsed.data.templateKey ? findTemplate(parsed.data.templateKey) : undefined;
     if (parsed.data.templateKey && !template) {
-      return errorEnvelope(reply, request.id, 400, "TEMPLATE_NOT_FOUND", `模板不存在: ${parsed.data.templateKey}`);
+      return errorEnvelope(
+        reply,
+        request.id,
+        400,
+        "TEMPLATE_NOT_FOUND",
+        `模板不存在: ${parsed.data.templateKey}`,
+      );
     }
     const now = Date.now();
     const id = randomUUID();
@@ -137,21 +148,32 @@ export function workflowsRoute(app: FastifyInstance, deps: WorkflowsDeps): void 
       });
     }
     const { name, graph, status } = parsed.data;
+    // 已发布工作流画布只读：普通保存（未显式传 status）不能改图，必须先取消发布。
+    // 改名不影响可运行性故放行；取消发布（status=draft）与显式重新发布各自走下面的校验。
+    const graphChanged = graph !== undefined && JSON.stringify(graph) !== row.graphJson;
+    if (row.status === "published" && status === undefined && graphChanged) {
+      return errorEnvelope(
+        reply,
+        request.id,
+        400,
+        "WORKFLOW_LOCKED",
+        "工作流已发布，画布为只读；请先取消发布再编辑",
+      );
+    }
     // 草稿保存只校验结构（允许未连接/未配置完成的节点）；发布必须可运行
     if (graph) {
-      const issue = status === "published"
-        ? validateWorkflowGraph(deps.db, graph, { forRun: true })
-        : validateWorkflowStructure(graph);
+      const issue =
+        status === "published"
+          ? validateWorkflowGraph(deps.db, graph, { forRun: true })
+          : validateWorkflowStructure(graph);
       if (issue) {
         return errorEnvelope(reply, request.id, 400, issue.code, issue.message);
       }
     }
     if (status === "published" && !graph) {
-      const issue = validateWorkflowGraph(
-        deps.db,
-        JSON.parse(row.graphJson) as WorkflowGraph,
-        { forRun: true },
-      );
+      const issue = validateWorkflowGraph(deps.db, JSON.parse(row.graphJson) as WorkflowGraph, {
+        forRun: true,
+      });
       if (issue) return errorEnvelope(reply, request.id, 400, issue.code, issue.message);
     }
     deps.db
@@ -176,9 +198,17 @@ export function workflowsRoute(app: FastifyInstance, deps: WorkflowsDeps): void 
       return errorEnvelope(reply, request.id, 404, "WORKFLOW_NOT_FOUND", `工作流不存在: ${id}`);
     }
     if (hasActiveRun(deps.db, id)) {
-      return errorEnvelope(reply, request.id, 409, "RUN_IN_PROGRESS", "工作流正在运行，请先取消运行");
+      return errorEnvelope(
+        reply,
+        request.id,
+        409,
+        "RUN_IN_PROGRESS",
+        "工作流正在运行，请先取消运行",
+      );
     }
     const runs = deps.db.select().from(workflowRuns).where(eq(workflowRuns.workflowId, id)).all();
+    // 只清理运行历史；节点任务与产物保留在资产列表里（标注来源为工作流），
+    // 需要时可在资产页删除——被画布引用的产物会先被引用检查拦下。
     for (const run of runs) {
       deps.db.delete(workflowNodeRuns).where(eq(workflowNodeRuns.runId, run.id)).run();
     }
@@ -216,7 +246,13 @@ export function workflowsRoute(app: FastifyInstance, deps: WorkflowsDeps): void 
       );
     }
     if (hasActiveRun(deps.db, id)) {
-      return errorEnvelope(reply, request.id, 409, "RUN_IN_PROGRESS", "已有运行中的任务，请等待完成或先取消");
+      return errorEnvelope(
+        reply,
+        request.id,
+        409,
+        "RUN_IN_PROGRESS",
+        "已有运行中的任务，请等待完成或先取消",
+      );
     }
     const graph = JSON.parse(row.graphJson) as WorkflowGraph;
     const runGraph =
@@ -226,7 +262,7 @@ export function workflowsRoute(app: FastifyInstance, deps: WorkflowsDeps): void 
     if (!runGraph) {
       return errorEnvelope(reply, request.id, 400, "NODE_NOT_FOUND", "指定运行的节点不存在");
     }
-    const issue = validateWorkflowGraph(deps.db, runGraph, { forRun: true });
+    const issue = validateWorkflowGraph(deps.db, runGraph, { forRun: true, provider });
     if (issue) {
       return errorEnvelope(reply, request.id, 400, issue.code, issue.message);
     }
@@ -263,6 +299,16 @@ export function workflowsRoute(app: FastifyInstance, deps: WorkflowsDeps): void 
     startWorkflowRun(deps, runId);
     const view = getWorkflowRunView(deps.db, runId);
     return reply.status(202).send({ run: view });
+  });
+
+  app.get("/api/workflows/:id/latest-run", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const row = deps.db.select().from(workflows).where(eq(workflows.id, id)).all()[0];
+    if (!row) {
+      return errorEnvelope(reply, request.id, 404, "WORKFLOW_NOT_FOUND", `工作流不存在: ${id}`);
+    }
+    // 重开画布恢复产物：已结束的 run 按节点跨 run 聚合最近一次产物
+    return { run: latestWorkflowRunView(deps.db, id) };
   });
 
   app.get("/api/workflows/:id/runs", async (request, reply) => {

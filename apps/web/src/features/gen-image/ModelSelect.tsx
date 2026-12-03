@@ -2,47 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import type { ModelInfo, ModelQuota } from "@ai-studio/contracts";
+import type { ModelInfo } from "@ai-studio/contracts";
 import { api } from "../../services/api";
 import { useGenDraft } from "../../stores/genDraft";
-
-/** 免费额度徽标：口径对齐百炼控制台“剩 X / 共 Y + 到期时间”；视频模型额度单位为秒 */
-function QuotaBadge({
-  quota,
-  unit,
-  className,
-}: {
-  quota?: ModelQuota;
-  unit?: string;
-  className?: string;
-}) {
-  if (!quota) return null;
-  if (quota.total <= 0)
-    return (
-      <span className={clsx("shrink-0 text-[10px] text-zinc-600", className)}>无免费额度</span>
-    );
-  const exhausted = quota.remaining <= 0;
-  const suffix = unit ? ` ${unit}` : "";
-  return (
-    <span
-      className={clsx(
-        "shrink-0 text-[10px] tabular-nums",
-        exhausted ? "text-red-400" : "text-zinc-500",
-        className,
-      )}
-    >
-      {`剩 ${quota.remaining} / 共 ${quota.total}${suffix}`}
-      {quota.expireAt ? ` · ${quota.expireAt} 到期` : ""}
-    </span>
-  );
-}
-
-const TILE_GRADIENTS = [
-  "from-indigo-500 to-purple-500",
-  "from-sky-500 to-indigo-500",
-  "from-fuchsia-500 to-pink-500",
-  "from-emerald-500 to-teal-500",
-];
+import { ModelOptionInfo, ModelTile, QuotaBadge, quotaUnit } from "../../components/ModelOption";
 
 export function ModelSelect() {
   const { provider, mode, modelKey, refMedia, set } = useGenDraft();
@@ -127,7 +90,7 @@ export function ModelSelect() {
             </span>
             <QuotaBadge
               quota={current?.quota}
-              unit={current?.type === "video" ? "秒" : undefined}
+              unit={current?.type ? quotaUnit(current.type) : undefined}
             />
           </span>
         </span>
@@ -159,37 +122,8 @@ export function ModelSelect() {
                       : "hover:bg-[var(--panel)]",
                   )}
                 >
-                  <span
-                    className={clsx(
-                      "grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br text-xs font-bold",
-                      TILE_GRADIENTS[i % TILE_GRADIENTS.length],
-                    )}
-                  >
-                    {m.name.slice(0, 1)}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2 text-sm text-zinc-100">
-                      <span className="truncate" title={m.name}>
-                        {m.name}
-                      </span>
-                      {m.tag ? (
-                        <em className="not-italic shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">
-                          {m.tag}
-                        </em>
-                      ) : null}
-                    </span>
-                    <span
-                      className="mt-0.5 block truncate text-left text-xs text-zinc-500"
-                      title={m.desc}
-                    >
-                      {m.desc}
-                    </span>
-                    <QuotaBadge
-                      quota={m.quota}
-                      unit={m.type === "video" ? "秒" : undefined}
-                      className="mt-0.5 block"
-                    />
-                  </span>
+                  <ModelTile name={m.name} index={i} />
+                  <ModelOptionInfo model={m} />
                   {m.modelKey === current?.modelKey ? (
                     <Check size={16} className="shrink-0 text-zinc-100" />
                   ) : null}

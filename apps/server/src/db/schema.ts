@@ -80,6 +80,8 @@ export const workflowNodeRuns = sqliteTable(
     status: text("status").notNull(),
     taskId: text("task_id"),
     outputsJson: text("outputs_json").notNull().default("[]"),
+    /** 逐任务状态 JSON（多图拆分后每张一个任务）；旧行缺列时补 [] */
+    tasksJson: text("tasks_json").notNull().default("[]"),
     error: text("error"),
     updatedAt: integer("updated_at").notNull(),
   },

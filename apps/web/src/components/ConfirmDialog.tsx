@@ -2,6 +2,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmText = "确认删除",
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: {
@@ -9,6 +10,8 @@ export function ConfirmDialog({
   description: string;
   /** 确认按钮文案（默认用于删除场景） */
   confirmText?: string;
+  /** 禁用确认按钮：用于前置拦截（如素材被画布引用）的说明弹窗 */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -31,7 +34,8 @@ export function ConfirmDialog({
           </button>
           <button
             onClick={onConfirm}
-            className="rounded-lg bg-red-500/90 px-3 py-1.5 text-sm text-white hover:bg-red-500"
+            disabled={confirmDisabled}
+            className="rounded-lg bg-red-500/90 px-3 py-1.5 text-sm text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:bg-red-500/30 disabled:text-white/50 disabled:hover:bg-red-500/30"
           >
             {confirmText}
           </button>

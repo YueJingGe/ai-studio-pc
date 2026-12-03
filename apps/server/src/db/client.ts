@@ -47,6 +47,12 @@ export async function createDb(file: string): Promise<StudioDb> {
   } catch {
     /* column exists */
   }
+  // 工作流节点逐任务状态（多图拆分）；旧库补列后历史运行取空数组
+  try {
+    sqlite.exec("ALTER TABLE workflow_node_runs ADD COLUMN tasks_json TEXT NOT NULL DEFAULT '[]'");
+  } catch {
+    /* column exists */
+  }
   const db = createDrizzle(sqlite);
   const persist = () => {
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });

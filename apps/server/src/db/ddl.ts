@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS workflow_node_runs (
   status TEXT NOT NULL,
   task_id TEXT,
   outputs_json TEXT NOT NULL DEFAULT '[]',
+  tasks_json TEXT NOT NULL DEFAULT '[]',
   error TEXT,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (run_id, node_id)
